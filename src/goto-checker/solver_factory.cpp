@@ -211,6 +211,9 @@ get_sat_solver(message_handlert &message_handler, const optionst &options)
 {
   const bool no_simplifier = options.get_bool_option("beautify") ||
                              !options.get_bool_option("sat-preprocessor") ||
+                             options.get_bool_option("refine") ||
+                             options.get_bool_option("refine-arithmetic") ||
+                             options.get_bool_option("refine-dyadic") ||
                              options.get_bool_option("refine-strings");
 
   if(options.is_set("sat-solver"))
@@ -429,6 +432,23 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
 
   info.refine_arrays = options.get_bool_option("refine-arrays");
   info.refine_arithmetic = options.get_bool_option("refine-arithmetic");
+  info.refine_dyadic = options.get_bool_option("refine-dyadic");
+  if(options.is_set("dyadic-initial-bits"))
+    info.dyadic_initial_bits =
+      options.get_unsigned_int_option("dyadic-initial-bits");
+  if(options.is_set("dyadic-step-bits"))
+  {
+    info.dyadic_step_bits = options.get_unsigned_int_option("dyadic-step-bits");
+    if(info.dyadic_step_bits == 0)
+    {
+      throw invalid_command_line_argument_exceptiont(
+        "dyadic-step-bits must be at least 1", "--dyadic-step-bits");
+    }
+  }
+  if(options.is_set("max-dyadic-splits"))
+    info.max_dyadic_splits =
+      options.get_unsigned_int_option("max-dyadic-splits");
+  info.dyadic_underapprox = options.get_bool_option("dyadic-underapprox");
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -455,6 +475,23 @@ solver_factoryt::get_string_refinement()
       options.get_unsigned_int_option("max-node-refinement");
   info.refine_arrays = options.get_bool_option("refine-arrays");
   info.refine_arithmetic = options.get_bool_option("refine-arithmetic");
+  info.refine_dyadic = options.get_bool_option("refine-dyadic");
+  if(options.is_set("dyadic-initial-bits"))
+    info.dyadic_initial_bits =
+      options.get_unsigned_int_option("dyadic-initial-bits");
+  if(options.is_set("dyadic-step-bits"))
+  {
+    info.dyadic_step_bits = options.get_unsigned_int_option("dyadic-step-bits");
+    if(info.dyadic_step_bits == 0)
+    {
+      throw invalid_command_line_argument_exceptiont(
+        "dyadic-step-bits must be at least 1", "--dyadic-step-bits");
+    }
+  }
+  if(options.is_set("max-dyadic-splits"))
+    info.max_dyadic_splits =
+      options.get_unsigned_int_option("max-dyadic-splits");
+  info.dyadic_underapprox = options.get_bool_option("dyadic-underapprox");
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -794,6 +831,34 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
     options.set_option("refine", true);
     options.set_option("refine-arithmetic", true);
   }
+
+  if(cmdline.isset("refine-dyadic"))
+  {
+    options.set_option("refine", true);
+    options.set_option("refine-arithmetic", true);
+    options.set_option("refine-dyadic", true);
+  }
+
+  if(cmdline.isset("dyadic-initial-bits"))
+  {
+    options.set_option(
+      "dyadic-initial-bits", cmdline.get_value("dyadic-initial-bits"));
+  }
+
+  if(cmdline.isset("dyadic-step-bits"))
+  {
+    options.set_option(
+      "dyadic-step-bits", cmdline.get_value("dyadic-step-bits"));
+  }
+
+  if(cmdline.isset("max-dyadic-splits"))
+  {
+    options.set_option(
+      "max-dyadic-splits", cmdline.get_value("max-dyadic-splits"));
+  }
+
+  if(cmdline.isset("dyadic-underapprox"))
+    options.set_option("dyadic-underapprox", true);
 
   if(cmdline.isset("refine"))
   {

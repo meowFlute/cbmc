@@ -13,27 +13,46 @@ Author: Daniel Kroening, kroening@kroening.com
 #define CPROVER_SOLVERS_REFINEMENT_BV_REFINEMENT_H
 
 #include <solvers/flattening/bv_pointers.h>
+#include <solvers/refinement/dyadic_interval.h>
+
+#include <array>
+#include <cstddef>
+#include <optional>
+#include <set>
+#include <unordered_map>
+#include <vector>
 
 #define MAX_STATE 10000
 
-class bv_refinementt:public bv_pointerst
+class bv_refinementt : public bv_pointerst
 {
 private:
   struct configt
   {
     bool output_xml = false;
     /// Max number of times we refine a formula node
-    unsigned max_node_refinement=5;
+    unsigned max_node_refinement = 5;
     /// Enable array refinement
-    bool refine_arrays=true;
+    bool refine_arrays = true;
     /// Enable arithmetic refinement
-    bool refine_arithmetic=true;
+    bool refine_arithmetic = true;
+    /// Enable adaptive dyadic/mantissa multi-resolution refinement
+    bool refine_dyadic = false;
+    /// Initial MSB / mantissa prefix depth (defaults to 0 for float, 3 for int)
+    std::optional<unsigned> dyadic_initial_bits;
+    /// Number of MSB / mantissa bits added per local cell split
+    unsigned dyadic_step_bits = 3;
+    /// Maximum local cell splits per binary/ternary operator before fallback
+    unsigned max_dyadic_splits = 64;
+    /// Enable under-approximation operand zero-clamping in dyadic mode
+    bool dyadic_underapprox = false;
   };
+
 public:
-  struct infot:public configt
+  struct infot : public configt
   {
-    const namespacet *ns=nullptr;
-    propt *prop=nullptr;
+    const namespacet *ns = nullptr;
+    propt *prop = nullptr;
     message_handlert *message_handler = nullptr;
   };
 
@@ -41,13 +60,16 @@ public:
 
   decision_proceduret::resultt dec_solve(const exprt &) override;
 
+  const bvt &convert_bv(
+    const exprt &expr,
+    std::optional<std::size_t> expected_width = {}) override;
+
   std::string decision_procedure_text() const override
   {
-    return "refinement loop with "+prop.solver_text();
+    return "refinement loop with " + prop.solver_text();
   }
 
 protected:
-
   // Refine array
   void finish_eager_conversion_arrays() override;
 
@@ -56,31 +78,70 @@ protected:
   bvt convert_div(const div_exprt &expr) override;
   bvt convert_mod(const mod_exprt &expr) override;
   bvt convert_floatbv_op(const ieee_float_op_exprt &) override;
+  bvt convert_floatbv_fma(const floatbv_fma_exprt &) override;
+  bvt convert_function_application(
+    const function_application_exprt &expr) override;
 
 private:
   // the list of operator approximations
   struct approximationt final
   {
   public:
-    explicit approximationt(std::size_t _id_nr):
-      no_operands(0),
-      under_state(0),
-      over_state(0),
-      id_nr(_id_nr)
+    explicit approximationt(std::size_t _id_nr)
+      : no_operands(0), under_state(0), over_state(0), id_nr(_id_nr)
     {
     }
 
     exprt expr;
     std::size_t no_operands;
 
-    bvt op0_bv, op1_bv, op2_bv, result_bv;
-    mp_integer op0_value, op1_value, op2_value, result_value;
+    bvt op0_bv, op1_bv, op2_bv, rm_bv, result_bv;
+    mp_integer op0_value, op1_value, op2_value, rm_value, result_value;
 
     std::vector<exprt> under_assumptions;
     std::vector<exprt> over_assumptions;
 
     // the kind of under- or over-approximation
     unsigned under_state, over_state;
+
+    // Dyadic multi-resolution refinement state (used when config_.refine_dyadic)
+    struct emitted_boxt
+    {
+      bool is_float = false;
+      bool has_rm = false;
+      mp_integer rm = 0;
+      std::size_t n = 0;
+      std::array<float_dyadic_cellt, 3> float_cells;
+      std::array<int_dyadic_cellt, 2> int_cells;
+    };
+
+    std::set<dyadic_cell_keyt> emitted_cells;
+    std::vector<emitted_boxt> emitted_boxes;
+    unsigned dyadic_splits = 0;
+    unsigned full_depth_splits = 0;
+    unsigned deep_splits = 0;
+    unsigned max_depth_reached = 0;
+    bool fell_back_to_circuit = false;
+    std::vector<std::size_t> upstream_deps;
+
+    std::array<std::vector<exprt>, 3> operand_under_assumptions;
+    std::array<unsigned, 3> operand_under_free_bits = {0, 0, 0};
+    std::array<bool, 3> operand_under_sign_exp_free = {false, false, false};
+
+    const bvt &operand_bv(std::size_t idx) const
+    {
+      switch(idx)
+      {
+      case 0:
+        return op0_bv;
+      case 1:
+        return op1_bv;
+      case 2:
+        return op2_bv;
+      default:
+        UNREACHABLE;
+      }
+    }
 
     std::string as_string() const;
 
@@ -101,11 +162,23 @@ private:
   void check_UNSAT();
   void arrays_overapproximated();
   void freeze_lazy_constraints();
+  void log_dyadic_statistics() const;
+  bool is_witness_covered(const approximationt &a) const;
+  void rebuild_topo_order();
+  void record_bv_dep_group(const bvt &bv, std::size_t group_id);
+  std::size_t get_or_create_dep_group(const std::vector<std::size_t> &ids);
 
   // MEMBERS
 
   bool progress;
   std::list<approximationt> approximations;
+  std::unordered_map<unsigned, std::size_t> var_to_dep_group;
+  std::vector<std::vector<std::size_t>> dep_groups;
+  std::vector<std::size_t> singleton_dep_group;
+  std::vector<std::size_t> dep_trail;
+  unsigned convert_bv_depth = 0;
+  std::vector<approximationt *> approx_by_id;
+  std::vector<approximationt *> topo_order;
 
 protected:
   // use gui format

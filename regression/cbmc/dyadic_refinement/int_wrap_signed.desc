@@ -1,0 +1,8 @@
+CORE
+int_wrap_signed.c
+--refine-dyadic
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring
