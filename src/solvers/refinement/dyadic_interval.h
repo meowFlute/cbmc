@@ -273,14 +273,23 @@ parse_dyadic_binary_math_op(const irep_idt &symbol_id);
 
 /// Compute rigorous sound output bounds for a unary `<math.h>` operation over
 /// the 1D IEEE-754 dyadic cell \p cell.
-float_boundt
-compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell);
+/// \param libm_ulp: Target `libm` ULP tolerance for non-`sqrt` transcendentals
+///   (`0` assumes a 0.5-ULP correctly rounded `CR-libm`; `sqrt` is always
+///   IEEE-754 0.5-ULP exact).
+/// \param enable_linear: Attach 1st-order shift-and-add linear ($M=2$) wavelet
+///   bounds on eligible sub-octave cells when true.
+float_boundt compute_unary_math_bounds(
+  dyadic_math_opt op,
+  const float_dyadic_cellt &cell,
+  unsigned libm_ulp = 2,
+  bool enable_linear = true);
 
 /// Compute rigorous sound output bounds for a binary `<math.h>` operation over
 /// the 2D IEEE-754 dyadic box (\p c0, \p c1).
 float_boundt compute_binary_math_bounds(
   dyadic_binary_math_opt op,
   const float_dyadic_cellt &c0,
-  const float_dyadic_cellt &c1);
+  const float_dyadic_cellt &c1,
+  unsigned libm_ulp = 2);
 
 #endif // CPROVER_SOLVERS_REFINEMENT_DYADIC_INTERVAL_H

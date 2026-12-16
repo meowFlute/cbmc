@@ -449,6 +449,12 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
     info.max_dyadic_splits_explicit = true;
   }
   info.dyadic_underapprox = options.get_bool_option("dyadic-underapprox");
+  if(options.is_set("dyadic-libm-ulp"))
+    info.dyadic_libm_ulp = options.get_unsigned_int_option("dyadic-libm-ulp");
+  if(options.get_bool_option("no-dyadic-congruence"))
+    info.dyadic_congruence = false;
+  if(options.get_bool_option("no-dyadic-linear"))
+    info.dyadic_linear = false;
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -495,6 +501,12 @@ solver_factoryt::get_string_refinement()
     info.max_dyadic_splits_explicit = true;
   }
   info.dyadic_underapprox = options.get_bool_option("dyadic-underapprox");
+  if(options.is_set("dyadic-libm-ulp"))
+    info.dyadic_libm_ulp = options.get_unsigned_int_option("dyadic-libm-ulp");
+  if(options.get_bool_option("no-dyadic-congruence"))
+    info.dyadic_congruence = false;
+  if(options.get_bool_option("no-dyadic-linear"))
+    info.dyadic_linear = false;
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -862,6 +874,17 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("dyadic-underapprox"))
     options.set_option("dyadic-underapprox", true);
+
+  if(cmdline.isset("dyadic-libm-ulp"))
+  {
+    options.set_option("dyadic-libm-ulp", cmdline.get_value("dyadic-libm-ulp"));
+  }
+
+  if(cmdline.isset("no-dyadic-congruence"))
+    options.set_option("no-dyadic-congruence", true);
+
+  if(cmdline.isset("no-dyadic-linear"))
+    options.set_option("no-dyadic-linear", true);
 
   if(cmdline.isset("refine"))
   {

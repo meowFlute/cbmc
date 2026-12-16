@@ -536,37 +536,41 @@ TEST_CASE(
     dyadic_math_opt::ASIN,
     dyadic_math_opt::ACOS};
 
+  // Use long double reference rounded to float for transcendental ops so the test
+  // oracle is independent of host libm ULP bugs (e.g., glibc 2.39 tanf at
+  // 0x3fc90fdb nearest pi/2 is 1 ULP off from correctly rounded).
   const auto eval_f32 = [&](dyadic_math_opt op, float x)
   {
+    const long double lx = static_cast<long double>(x);
     float r = 0.0f;
     switch(op)
     {
     case dyadic_math_opt::SIN:
-      r = std::sin(x);
+      r = static_cast<float>(std::sin(lx));
       break;
     case dyadic_math_opt::COS:
-      r = std::cos(x);
+      r = static_cast<float>(std::cos(lx));
       break;
     case dyadic_math_opt::TAN:
-      r = std::tan(x);
+      r = static_cast<float>(std::tan(lx));
       break;
     case dyadic_math_opt::EXP:
-      r = std::exp(x);
+      r = static_cast<float>(std::exp(lx));
       break;
     case dyadic_math_opt::LOG:
-      r = std::log(x);
+      r = static_cast<float>(std::log(lx));
       break;
     case dyadic_math_opt::SQRT:
       r = std::sqrt(x);
       break;
     case dyadic_math_opt::ATAN:
-      r = std::atan(x);
+      r = static_cast<float>(std::atan(lx));
       break;
     case dyadic_math_opt::ASIN:
-      r = std::asin(x);
+      r = static_cast<float>(std::asin(lx));
       break;
     case dyadic_math_opt::ACOS:
-      r = std::acos(x);
+      r = static_cast<float>(std::acos(lx));
       break;
     }
     ieee_float_valuet iv = mk32(r);
@@ -1283,23 +1287,23 @@ TEST_CASE(
     switch(op)
     {
     case dyadic_math_opt::SIN:
-      return std::sinf(x);
+      return std::sin(x);
     case dyadic_math_opt::COS:
-      return std::cosf(x);
+      return std::cos(x);
     case dyadic_math_opt::TAN:
-      return std::tanf(x);
+      return std::tan(x);
     case dyadic_math_opt::EXP:
-      return std::expf(x);
+      return std::exp(x);
     case dyadic_math_opt::LOG:
-      return std::logf(x);
+      return std::log(x);
     case dyadic_math_opt::SQRT:
-      return std::sqrtf(x);
+      return std::sqrt(x);
     case dyadic_math_opt::ATAN:
-      return std::atanf(x);
+      return std::atan(x);
     case dyadic_math_opt::ASIN:
-      return std::asinf(x);
+      return std::asin(x);
     case dyadic_math_opt::ACOS:
-      return std::acosf(x);
+      return std::acos(x);
     }
     UNREACHABLE;
   };
@@ -1372,11 +1376,11 @@ TEST_CASE(
       REQUIRE(!b.linear.active);
       REQUIRE(!b.excludes_witness(nan32));
       const float y_end =
-        (op == dyadic_math_opt::ASIN) ? std::asinf(s) : std::acosf(s);
+        (op == dyadic_math_opt::ASIN) ? std::asin(s) : std::acos(s);
       REQUIRE(!b.excludes_witness(mk32(y_end)));
       REQUIRE(!b.excludes_witness(mk32(
-        (op == dyadic_math_opt::ASIN) ? std::asinf(0.8f * s)
-                                      : std::acosf(0.8f * s))));
+        (op == dyadic_math_opt::ASIN) ? std::asin(0.8f * s)
+                                      : std::acos(0.8f * s))));
     }
   }
 
@@ -1422,11 +1426,11 @@ TEST_CASE(
 
     const float_boundt b_cut_pos =
       compute_binary_math_bounds(dyadic_binary_math_opt::ATAN2, c_pzero, c_m1);
-    REQUIRE(!b_cut_pos.excludes_witness(mk32(std::atan2f(0.0f, -1.0f))));
+    REQUIRE(!b_cut_pos.excludes_witness(mk32(std::atan2(0.0f, -1.0f))));
 
     const float_boundt b_cut_neg =
       compute_binary_math_bounds(dyadic_binary_math_opt::ATAN2, c_nzero, c_m1);
-    REQUIRE(!b_cut_neg.excludes_witness(mk32(std::atan2f(-0.0f, -1.0f))));
+    REQUIRE(!b_cut_neg.excludes_witness(mk32(std::atan2(-0.0f, -1.0f))));
 
     const std::vector<float> quad_vals = {0.75f, -0.75f, 1.5f, -1.5f};
     for(const float y : quad_vals)
@@ -1439,7 +1443,7 @@ TEST_CASE(
           make_float_ladder_cell(f32, mk32(x).pack(), false, 1);
         const float_boundt b =
           compute_binary_math_bounds(dyadic_binary_math_opt::ATAN2, cy, cx);
-        REQUIRE(!b.excludes_witness(mk32(std::atan2f(y, x))));
+        REQUIRE(!b.excludes_witness(mk32(std::atan2(y, x))));
       }
     }
   }
@@ -1494,7 +1498,42 @@ TEST_CASE(
     REQUIRE(
       log_str.find(
         "Dyadic MRA ops: int=0, float=2, math=0, total_cells=0, max_depth=0, "
-        "pure_dyadic=2, circuit_fallback=0") != std::string::npos);
+        "pure_dyadic=2, circuit_fallback=0, congruence_hits=2") !=
+      std::string::npos);
+  }
+
+  SECTION("Congruence closure disabled via dyadic_congruence=false")
+  {
+    std::ostringstream oss;
+    stream_message_handlert msg_handler(oss);
+    msg_handler.set_verbosity(10);
+
+    satcheckt satcheck(msg_handler);
+    bv_refinementt::infot info;
+    info.ns = &empty_namespace;
+    info.prop = &satcheck;
+    info.message_handler = &msg_handler;
+    info.refine_arrays = true;
+    info.refine_arithmetic = true;
+    info.refine_dyadic = true;
+    info.dyadic_congruence = false;
+
+    bv_refinementt solver(info);
+
+    const symbol_exprt a("a", f32);
+    const symbol_exprt b("b", f32);
+
+    const ieee_float_op_exprt add_ab(a, ID_floatbv_plus, b, rm);
+    const ieee_float_op_exprt add_ba(b, ID_floatbv_plus, a, rm);
+
+    const exprt h = solver.handle(not_exprt(equal_exprt(add_ab, add_ba)));
+
+    REQUIRE(solver(h) == decision_proceduret::resultt::D_UNSATISFIABLE);
+
+    const std::string log_str = oss.str();
+    REQUIRE(
+      log_str.find("Dyadic MRA ops: int=0, float=2") != std::string::npos);
+    REQUIRE(log_str.find("congruence_hits=0") != std::string::npos);
   }
 
   SECTION("Activation-literal reclamation after max_dyadic_splits=2 fallback")
@@ -1551,5 +1590,80 @@ TEST_CASE(
     REQUIRE(solver(h_fsat) == decision_proceduret::resultt::D_SATISFIABLE);
     REQUIRE(solver(h_funsat) == decision_proceduret::resultt::D_UNSATISFIABLE);
     REQUIRE(oss.str().find("circuit_fallback=2") != std::string::npos);
+  }
+}
+
+TEST_CASE(
+  "IEEE-754 exact sqrt vs libm ULP tolerance and linear ablation",
+  "[core][solvers][refinement][dyadic]")
+{
+  const ieee_float_spect f32 = ieee_float_spect::single_precision();
+  const auto mk32_bits = [&](std::uint32_t bits)
+  {
+    ieee_float_valuet iv(f32);
+    iv.unpack(mp_integer(bits));
+    return iv;
+  };
+  const auto mk32 = [&](float v)
+  {
+    ieee_float_valuet iv(f32);
+    iv.from_float(v);
+    return iv;
+  };
+
+  // Near pi/2 (0x3fc90fdb = 1.5707964f): CR-libm tanf = -22877332.0f,
+  // while glibc 2.39 tanf = -22877334.0f (1 ULP away).
+  const float_dyadic_cellt c_tan_point =
+    make_float_dyadic_cell(f32, mp_integer(0x3fc90fdbu), f32.f);
+  const ieee_float_valuet cr_tan = mk32(-22877332.0f);
+  const ieee_float_valuet glibc_tan = mk32(-22877334.0f);
+
+  const float_boundt tan_default =
+    compute_unary_math_bounds(dyadic_math_opt::TAN, c_tan_point);
+  REQUIRE(tan_default.kind == float_boundt::kindt::INTERVAL);
+  REQUIRE(!tan_default.excludes_witness(cr_tan));
+  REQUIRE(!tan_default.excludes_witness(glibc_tan));
+
+  const float_boundt tan_cr =
+    compute_unary_math_bounds(dyadic_math_opt::TAN, c_tan_point, 0);
+  REQUIRE(tan_cr.kind == float_boundt::kindt::EXACT_BITS);
+  REQUIRE(tan_cr.lo.pack() == cr_tan.pack());
+  REQUIRE(!tan_cr.excludes_witness(cr_tan));
+  REQUIRE(tan_cr.excludes_witness(glibc_tan));
+
+  // IEEE-754 sqrt remains EXACT_BITS even with large libm_ulp tolerance.
+  const float_dyadic_cellt c_sqrt2 =
+    make_float_dyadic_cell(f32, mk32_bits(0x40000000u).pack(), f32.f);
+  const float_boundt b_sqrt =
+    compute_unary_math_bounds(dyadic_math_opt::SQRT, c_sqrt2, 4);
+  REQUIRE(b_sqrt.kind == float_boundt::kindt::EXACT_BITS);
+  REQUIRE(b_sqrt.lo.pack() == mk32(std::sqrt(2.0f)).pack());
+
+  // Subnormal sign preservation under ULP widening across 0.
+  {
+    const float_dyadic_cellt c_pos_sub =
+      make_float_dyadic_cell(f32, mp_integer(0x00000001u), f32.f);
+    const float_boundt b_pos_sub =
+      compute_unary_math_bounds(dyadic_math_opt::SIN, c_pos_sub);
+    REQUIRE(b_pos_sub.lo >= mk32(0.0f));
+
+    const float_dyadic_cellt c_neg_sub =
+      make_float_dyadic_cell(f32, mp_integer(0x80000001u), f32.f);
+    const float_boundt b_neg_sub =
+      compute_unary_math_bounds(dyadic_math_opt::SIN, c_neg_sub);
+    REQUIRE(b_neg_sub.hi <= mk32(0.0f));
+  }
+
+  // enable_linear = false disables 1st-order shift-and-add linear envelopes.
+  for(const dyadic_math_opt op : {dyadic_math_opt::EXP, dyadic_math_opt::SIN})
+  {
+    const float_dyadic_cellt cell =
+      make_float_dyadic_cell(f32, mk32(0.5f).pack(), 8);
+    const float_boundt with_lin = compute_unary_math_bounds(op, cell, 2, true);
+    const float_boundt no_lin = compute_unary_math_bounds(op, cell, 2, false);
+    REQUIRE(with_lin.kind == float_boundt::kindt::INTERVAL);
+    REQUIRE(with_lin.linear.active);
+    REQUIRE(no_lin.kind == float_boundt::kindt::INTERVAL);
+    REQUIRE(!no_lin.linear.active);
   }
 }

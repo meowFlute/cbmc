@@ -49,6 +49,12 @@ private:
     bool max_dyadic_splits_explicit = false;
     /// Enable under-approximation operand zero-clamping in dyadic mode
     bool dyadic_underapprox = false;
+    /// Target libm ULP tolerance for non-sqrt <math.h> transcendentals (0 = CR-libm)
+    unsigned dyadic_libm_ulp = 2;
+    /// Enable structural/commutative EUF congruence sharing (ablation flag)
+    bool dyadic_congruence = true;
+    /// Enable 1st-order shift-and-add linear (M=2) wavelet bounds (ablation flag)
+    bool dyadic_linear = true;
   };
 
 public:
@@ -121,6 +127,7 @@ private:
     std::set<dyadic_cell_keyt> emitted_cells;
     std::vector<emitted_boxt> emitted_boxes;
     unsigned dyadic_splits = 0;
+    unsigned fine_splits = 0;
     unsigned full_depth_splits = 0;
     unsigned deep_splits = 0;
     unsigned max_depth_reached = 0;
@@ -205,6 +212,7 @@ private:
   bool progress;
   std::list<approximationt> approximations;
   std::map<approx_cache_keyt, approx_cache_entryt> approx_cache;
+  std::size_t congruence_hits = 0;
   std::unordered_map<unsigned, std::size_t> var_to_dep_group;
   std::vector<std::vector<std::size_t>> dep_groups;
   std::vector<std::size_t> singleton_dep_group;

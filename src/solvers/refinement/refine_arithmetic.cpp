@@ -87,9 +87,9 @@ unsigned compute_effective_max_splits(
     const bool is_add_sub =
       (op_id == ID_floatbv_plus || op_id == ID_floatbv_minus);
     if(width <= 32)
-      cost_cap = is_add_sub ? 16u : 24u;
+      cost_cap = is_add_sub ? 12u : 16u;
     else
-      cost_cap = is_add_sub ? 32u : 64u;
+      cost_cap = is_add_sub ? 24u : 48u;
   }
   else
   {
@@ -371,8 +371,8 @@ void bv_refinementt::check_SAT(approximationt &a)
 
         const float_dyadic_cellt point_cell =
           make_float_dyadic_cell(spec, a.op0_value, spec.f);
-        const float_boundt point_bound =
-          compute_unary_math_bounds(math_op, point_cell);
+        const float_boundt point_bound = compute_unary_math_bounds(
+          math_op, point_cell, config_.dyadic_libm_ulp, config_.dyadic_linear);
 
         ieee_float_valuet witness_val(spec);
         witness_val.unpack(a.result_value);
@@ -398,7 +398,8 @@ void bv_refinementt::check_SAT(approximationt &a)
 
           if(a.emitted_cells.count(key) == 0)
           {
-            const float_boundt bound = compute_unary_math_bounds(math_op, cell);
+            const float_boundt bound = compute_unary_math_bounds(
+              math_op, cell, config_.dyadic_libm_ulp, config_.dyadic_linear);
 
             if(bound.excludes_unary_witness(a.op0_value, witness_val))
             {
@@ -533,8 +534,8 @@ void bv_refinementt::check_SAT(approximationt &a)
           make_float_dyadic_cell(spec, a.op0_value, spec.f);
         const float_dyadic_cellt point_c1 =
           make_float_dyadic_cell(spec, a.op1_value, spec.f);
-        const float_boundt point_bound =
-          compute_binary_math_bounds(bin_op, point_c0, point_c1);
+        const float_boundt point_bound = compute_binary_math_bounds(
+          bin_op, point_c0, point_c1, config_.dyadic_libm_ulp);
 
         ieee_float_valuet witness_val(spec);
         witness_val.unpack(a.result_value);
@@ -602,8 +603,8 @@ void bv_refinementt::check_SAT(approximationt &a)
             auto [cells, key] = build_2d_ladder(levels);
             if(a.emitted_cells.count(key) == 0)
             {
-              const float_boundt bound =
-                compute_binary_math_bounds(bin_op, cells[0], cells[1]);
+              const float_boundt bound = compute_binary_math_bounds(
+                bin_op, cells[0], cells[1], config_.dyadic_libm_ulp);
               if(bound.excludes_witness(witness_val))
               {
                 found = true;
@@ -641,7 +642,10 @@ void bv_refinementt::check_SAT(approximationt &a)
                 if(a.emitted_cells.count(cand_key) == 0)
                 {
                   const float_boundt cand_bound = compute_binary_math_bounds(
-                    bin_op, cand_cells[0], cand_cells[1]);
+                    bin_op,
+                    cand_cells[0],
+                    cand_cells[1],
+                    config_.dyadic_libm_ulp);
                   if(cand_bound.excludes_witness(witness_val))
                   {
                     best_levels = cand_levels;
@@ -668,7 +672,10 @@ void bv_refinementt::check_SAT(approximationt &a)
                 if(a.emitted_cells.count(cand_key) == 0)
                 {
                   const float_boundt cand_bound = compute_binary_math_bounds(
-                    bin_op, cand_cells[0], cand_cells[1]);
+                    bin_op,
+                    cand_cells[0],
+                    cand_cells[1],
+                    config_.dyadic_libm_ulp);
                   if(cand_bound.excludes_witness(witness_val))
                   {
                     best_levels = cand_levels;
@@ -728,8 +735,8 @@ void bv_refinementt::check_SAT(approximationt &a)
             auto [cells, key] = build_2d_prefix(depths);
             if(a.emitted_cells.count(key) == 0)
             {
-              const float_boundt bound =
-                compute_binary_math_bounds(bin_op, cells[0], cells[1]);
+              const float_boundt bound = compute_binary_math_bounds(
+                bin_op, cells[0], cells[1], config_.dyadic_libm_ulp);
               if(bound.excludes_witness(witness_val))
               {
                 found = true;
@@ -773,7 +780,10 @@ void bv_refinementt::check_SAT(approximationt &a)
                 if(a.emitted_cells.count(cand_key) == 0)
                 {
                   const float_boundt cand_bound = compute_binary_math_bounds(
-                    bin_op, cand_cells[0], cand_cells[1]);
+                    bin_op,
+                    cand_cells[0],
+                    cand_cells[1],
+                    config_.dyadic_libm_ulp);
                   if(cand_bound.excludes_witness(witness_val))
                   {
                     best_depths = cand_depths;
@@ -868,8 +878,8 @@ void bv_refinementt::check_SAT(approximationt &a)
           auto [lvl0_cells, lvl0_key] = build_2d_ladder({0u, 0u});
           if(a.emitted_cells.count(lvl0_key) == 0)
           {
-            const float_boundt lvl0_bound =
-              compute_binary_math_bounds(bin_op, lvl0_cells[0], lvl0_cells[1]);
+            const float_boundt lvl0_bound = compute_binary_math_bounds(
+              bin_op, lvl0_cells[0], lvl0_cells[1], config_.dyadic_libm_ulp);
             emit_2d_math_lemma(lvl0_cells, lvl0_bound, lvl0_key);
           }
         }
@@ -998,6 +1008,7 @@ void bv_refinementt::check_SAT(approximationt &a)
       std::vector<float_dyadic_cellt> best_cells;
       dyadic_cell_keyt best_key;
       float_boundt best_bound;
+      bool is_fine = false;
       bool is_full_depth = false;
       bool is_deep = false;
       unsigned reported_depth = 0;
@@ -1118,6 +1129,7 @@ void bv_refinementt::check_SAT(approximationt &a)
           }
         }
 
+        is_fine = (nonconst_count > 0 && max_nonconst_lvl >= 2u);
         is_full_depth =
           (nonconst_count > 0 && max_nonconst_lvl >= max_level &&
            (nonconst_count == 1 || min_nonconst_lvl >= 10u));
@@ -1245,6 +1257,7 @@ void bv_refinementt::check_SAT(approximationt &a)
         reported_depth = max_nonconst_d;
         const unsigned deep_threshold =
           exp_end + static_cast<unsigned>(spec.f / 2);
+        is_fine = (nonconst_count > 0 && max_nonconst_d >= exp_end);
         is_full_depth =
           (nonconst_count > 0 && max_nonconst_d >= width &&
            (nonconst_count == 1 || min_nonconst_d >= exp_end));
@@ -1254,14 +1267,15 @@ void bv_refinementt::check_SAT(approximationt &a)
       }
 
       const unsigned deep_cap = use_ladder ? 8u : 10u;
-      const unsigned effective_max_splits = compute_effective_max_splits(
+      const unsigned effective_fine_cap = compute_effective_max_splits(
         config_.max_dyadic_splits,
         config_.max_dyadic_splits_explicit,
         a.expr.id(),
         width,
         true);
       const bool should_fallback =
-        !found || (a.dyadic_splits >= effective_max_splits) ||
+        !found || (a.dyadic_splits >= config_.max_dyadic_splits) ||
+        (is_fine && a.fine_splits >= effective_fine_cap) ||
         (is_full_depth && a.full_depth_splits >= 4) ||
         (is_deep && a.deep_splits >= deep_cap);
 
@@ -1363,6 +1377,8 @@ void bv_refinementt::check_SAT(approximationt &a)
       }
 
       emit_float_lemma(best_cells, best_bound, best_key);
+      if(is_fine)
+        a.fine_splits++;
       if(is_full_depth)
         a.full_depth_splits++;
       if(is_deep)
@@ -2229,57 +2245,62 @@ bv_refinementt::add_approximation(const exprt &expr, bvt &bv)
         UNREACHABLE;
     }
 
-    const auto to_lit_vec = [](const bvt &lits)
-    {
-      std::vector<unsigned> out;
-      out.reserve(lits.size());
-      for(const literalt &l : lits)
-        out.push_back(l.get());
-      return out;
-    };
-
     approx_cache_keyt cache_key;
-    if(expr.id() == ID_function_application)
+    if(config_.dyadic_congruence)
     {
-      const exprt &fn = to_function_application_expr(expr).function();
-      cache_key.op_tag = is_ssa_expr(fn) ? to_ssa_expr(fn).get_original_name()
-                                         : to_symbol_expr(fn).get_identifier();
-    }
-    else
-    {
-      cache_key.op_tag = expr.id();
-    }
-    cache_key.type_id = expr.type().id();
-    cache_key.width = width;
-    cache_key.rm_lits = to_lit_vec(rm_bv);
-    cache_key.op_lits.reserve(no_operands);
-    if(no_operands >= 1)
-      cache_key.op_lits.push_back(to_lit_vec(op0_bv));
-    if(no_operands >= 2)
-      cache_key.op_lits.push_back(to_lit_vec(op1_bv));
-    if(no_operands >= 3)
-      cache_key.op_lits.push_back(to_lit_vec(op2_bv));
+      const auto to_lit_vec = [](const bvt &lits)
+      {
+        std::vector<unsigned> out;
+        out.reserve(lits.size());
+        for(const literalt &l : lits)
+          out.push_back(l.get());
+        return out;
+      };
 
-    const bool is_commutative =
-      cache_key.op_tag == ID_mult || cache_key.op_tag == ID_floatbv_plus ||
-      cache_key.op_tag == ID_floatbv_mult ||
-      cache_key.op_tag == ID_floatbv_fma ||
-      cache_key.op_tag == "__CPROVER_dyadic_math_hypot" ||
-      cache_key.op_tag == "__CPROVER_dyadic_math_hypotf";
-    if(
-      is_commutative && cache_key.op_lits.size() >= 2 &&
-      cache_key.op_lits[1] < cache_key.op_lits[0])
-    {
-      std::swap(cache_key.op_lits[0], cache_key.op_lits[1]);
-    }
+      if(expr.id() == ID_function_application)
+      {
+        const exprt &fn = to_function_application_expr(expr).function();
+        cache_key.op_tag = is_ssa_expr(fn)
+                             ? to_ssa_expr(fn).get_original_name()
+                             : to_symbol_expr(fn).get_identifier();
+      }
+      else
+      {
+        cache_key.op_tag = expr.id();
+      }
+      cache_key.type_id = expr.type().id();
+      cache_key.width = width;
+      cache_key.rm_lits = to_lit_vec(rm_bv);
+      cache_key.op_lits.reserve(no_operands);
+      if(no_operands >= 1)
+        cache_key.op_lits.push_back(to_lit_vec(op0_bv));
+      if(no_operands >= 2)
+        cache_key.op_lits.push_back(to_lit_vec(op1_bv));
+      if(no_operands >= 3)
+        cache_key.op_lits.push_back(to_lit_vec(op2_bv));
 
-    const auto hit = approx_cache.find(cache_key);
-    if(hit != approx_cache.end())
-    {
-      bv = hit->second.result_bv;
-      dep_trail.resize(op_frame);
-      dep_trail.push_back(hit->second.approx_id);
-      return *approx_by_id[hit->second.approx_id];
+      const bool is_commutative =
+        cache_key.op_tag == ID_mult || cache_key.op_tag == ID_floatbv_plus ||
+        cache_key.op_tag == ID_floatbv_mult ||
+        cache_key.op_tag == ID_floatbv_fma ||
+        cache_key.op_tag == "__CPROVER_dyadic_math_hypot" ||
+        cache_key.op_tag == "__CPROVER_dyadic_math_hypotf";
+      if(
+        is_commutative && cache_key.op_lits.size() >= 2 &&
+        cache_key.op_lits[1] < cache_key.op_lits[0])
+      {
+        std::swap(cache_key.op_lits[0], cache_key.op_lits[1]);
+      }
+
+      const auto hit = approx_cache.find(cache_key);
+      if(hit != approx_cache.end())
+      {
+        congruence_hits++;
+        bv = hit->second.result_bv;
+        dep_trail.resize(op_frame);
+        dep_trail.push_back(hit->second.approx_id);
+        return *approx_by_id[hit->second.approx_id];
+      }
     }
 
     approximations.push_back(approximationt(approximations.size()));
@@ -2308,8 +2329,11 @@ bv_refinementt::add_approximation(const exprt &expr, bvt &bv)
     prop.set_frozen(a.cell_active_lit);
     a.add_over_assumption(a.cell_active_lit);
 
-    approx_cache.emplace(
-      std::move(cache_key), approx_cache_entryt{a.result_bv, a.id_nr});
+    if(config_.dyadic_congruence)
+    {
+      approx_cache.emplace(
+        std::move(cache_key), approx_cache_entryt{a.result_bv, a.id_nr});
+    }
 
     a.upstream_deps.reserve(dep_trail.size() - op_frame);
     for(std::size_t i = op_frame; i < dep_trail.size(); ++i)

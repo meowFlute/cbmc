@@ -478,3 +478,56 @@ When an operator hits `max_dyadic_splits` and falls back to `emit_full_float_cir
 | `math_aerospace_kinematics.c` (`tanf/atan2f/hypotf/asinf/fabsf`) | FAIL (0.12s, coarse stub) | FAIL (0.12s, coarse stub) | Unsupported | **SUCCESS (1.72s, 152 it)** | `float=1, math=4, cells=382, pure_dyadic=4` |
 | `math_aerospace_bug_sat.c` (`tanf/atan2f/hypotf/asinf/fabsf`) | FAIL (0.11s, coarse stub) | FAIL (0.11s, coarse stub) | Unsupported | **FAIL (1.70s, 160 it)** | `float=1, math=4, cells=400, pure_dyadic=4` |
 | `float_add_commutativity.c` (`UC2`) | SUCCESS (10.01s) | SUCCESS (10.02s) | - | **SUCCESS (0.04s, 1 it)** | `float=1, cells=0, fallback=0` (**250× faster**) |
+
+---
+
+## 9. Production Handoff Follow-Up (`a682298e0c` Field Findings & Fixes)
+
+Following field testing on Ubuntu 24.04 (`GCC 13.3.0`, `glibc 2.39`) and production proof harnesses (captured in synthetic reproducers `uc6_*`, `uc7_*`, and `split_*`), the following fixes and tests were added:
+
+1. **Portable C++17 `std::` Math Overloads (`GCC 13` / `libstdc++` Compatibility):**
+   * Replaced all C99-suffixed `std::<fn>l` and `std::<fn>f` calls in `src/solvers/refinement/dyadic_interval.cpp` and `unit/solvers/refinement/dyadic_refinement.cpp` with standard unsuffixed `std::<fn>(...)` overloads on `long double` / `float` arguments, fixing compilation on `libstdc++` < GCC 14 without touching `<math.h>` global-namespace workarounds.
+2. **Host-Independent Unit Test Oracle & Correctly Rounded `libm` Assumption:**
+   * On `glibc 2.39`, `tanf(1.5707964f)` (`0x3fc90fdb`) is 1 ULP off (`-22877334.0f`) from the correctly rounded IEEE-754 value (`-22877332.0f`). Updated `eval_f32` in `unit/solvers/refinement/dyadic_refinement.cpp` to compute transcendental reference values via `static_cast<float>(std::<fn>(static_cast<long double>(x)))`, keeping `0x3fc90fdb` explicitly covered.
+   * **Modelling note:** Dyadic `<math.h>` point-cell bounds assume a correctly rounded `libm`.
+3. **SAT Backend Support (`CaDiCaL`):**
+   * `--refine-dyadic` supports both MiniSat2 (default) and CaDiCaL when configured with `-Dsat_impl="minisat2;cadical"`. Note that CBMC's CMake default `sat_impl=minisat2` silently falls back to MiniSat if CaDiCaL was not compiled in.
+4. **Adaptive Fine-Split Fallback Cap (`bv_refinement.h`, `refine_arithmetic.cpp`):**
+   * Previously, `compute_effective_max_splits()` capped total `a.dyadic_splits` (e.g., 16 for 32-bit float add/sub, 24 for mul/div), causing shared multiply/divide chains like `split_mul_16` to fall back prematurely after 24 cheap coarse (`level <= 1`) splits.
+   * Replaced total-split gating with `a.fine_splits` (incremented only when `max_nonconst_lvl >= 2` under `use_ladder`, or `max_nonconst_d >= exp_end` otherwise; capped at `12`/`16` for 32-bit float add-sub/mul-div and `24`/`48` for 64-bit), while still enforcing explicit `--max-dyadic-splits` caps against `a.dyadic_splits`.
+5. **Verified Handoff Regression Benchmarks (`regression/cbmc/dyadic_refinement/` — 36/36 Passed):**
+
+| Benchmark | Pre-Fix (`a682298e0c` implicit cap) | Post-Fix (`fine_splits` cap) | Dyadic Telemetry |
+|---|---|---|---|
+| `split_mul_16` (`16`-stage `*` chain) | 14.31s (320 it, `fb=13/16`) | **5.53s** (386 it, `fb=0/16`) | `float=16, cells=440, pure_dyadic=16` (**2.6× faster, 0 fallbacks**) |
+| `split_div_4` (`4`-stage `-`/`/` chain) | ~2.5s (`fb=13/16`) | **2.51s** (194 it, `fb=0/16`) | `float=16, cells=394, pure_dyadic=16` (**0 fallbacks**) |
+| `split_div_8` (`8`-stage `-`/`/` chain) | 8.86s (`fb=19/32`) | **18.37s** (530 it, `fb=0/32`) | `float=32, cells=941, pure_dyadic=32` (matches `0cdbcd4896` 18.5s; faster than fork eager 22.5s) |
+| `uc6_count_period_round` (`5`-lane saturating cast) | 4.98s (`fb=15`) | **5.30s** (71 it, `fb=15`) | `float=15, cells=449, pure_dyadic=0` (stock/fork/`0cdbcd4896` timeout 120s) |
+| `uc7_copied_product` (congruence sharing) | **0.04s** (1 it, `fb=0`) | **0.04s** (1 it, `fb=0`) | `float=5, cells=0, pure_dyadic=5` (stock/fork/`--refine-arithmetic`/`0cdbcd4896` timeout 120s) |
+
+6. **Future Work:**
+   * On multi-failing-property harnesses (where CaDiCaL field testing saw ~3.2× slowdown across 26 failing properties), adding cheap concrete candidate-model replay before refinement and/or a non-silent warning when `--sat-solver cadical` is unavailable remain clean future improvements.
+
+---
+
+## 10. IEEE-754 `libm` ULP Tolerance & Paper Ablation Controls
+
+1. **IEEE-754 Exact `sqrt` vs. Target-`libm` Transcendental ULP Tolerance (`--dyadic-libm-ulp <n>`, default `2`):**
+   * `sqrt`/`sqrtf` remain exact (`eff_ulp = 0`, `EXACT_BITS` on singleton cells) per IEEE-754 §5.4.1 regardless of `--dyadic-libm-ulp`.
+   * Non-`sqrt` `<math.h>` transcendentals (`sin`, `cos`, `tan`, `exp`, `log`, `atan`, `asin`, `acos`, `atan2`, `hypot` in `float`/`double`) widen non-identity outputs by `±libm_ulp` ULPs before mathematical range clamps (covering 1–2 ULP `glibc`/`newlib` deviations such as `glibc 2.39` `tanf(0x3fc90fdb) == -22877334.0f` vs. CR-libm `-22877332.0f`), with linear envelope error margins scaled by `max(4, eff_ulp + 2)` ULPs. Passing `--dyadic-libm-ulp 0` restores strict `CR-libm` (0.5-ULP) behavior.
+   * `step_float_ulps` preserves sign across `±0.0` so subnormal values near `x = 0` cannot step across `0.0` into opposite-sign subnormals, and C99 exact identities (`log(1) = +0`, `acos(1) = +0`, `hypot(0,0) = +0`, `atan2(±0,+x) = ±0`, etc.) remain `EXACT_BITS`.
+
+2. **Ablation CLI Options & Congruence Telemetry (`--no-dyadic-congruence`, `--no-dyadic-linear`):**
+   * `--no-dyadic-congruence` disables `approx_cache` structural/commutative congruence sharing and operand canonicalization so EUF congruence contributions can be isolated from MRA wavelet refinement.
+   * `--no-dyadic-linear` disables 1st-order shift-and-add linear ($M=2$) wavelet envelopes, isolating 0th-order Haar ($M=1$) performance from the same binary.
+   * `log_dyadic_statistics()` now appends `congruence_hits=<count>` to the `Dyadic MRA ops:` line.
+
+3. **Verified Ablation & Unit Verification Results (16/16 Catch2 tests / 15,015,689 assertions; 36/36 `dyadic_refinement` regressions):**
+
+| Benchmark | Default (`--refine-dyadic`) | Ablation Variant | Result / Impact |
+|---|---|---|---|
+| `float_add_commutativity.c` (`UC2`) | **0.05s** (1 it, `cells=0`, `congruence_hits=1`) | `--no-dyadic-congruence`: **9.81s** (21 it, `cells=50`, `fb=2`, `congruence_hits=0`) | Isolates congruence sharing (**196×** wall-clock speedup) |
+| `uc7_copied_product.c` | **0.05s** (1 it, `cells=0`, `congruence_hits=2`) | `--no-dyadic-congruence`: **TIMEOUT (>15s)** | Isolates structural sharing on duplicated DAGs |
+| `math_expf_linear.c` | **0.19s** (50 it, `cells=67`) | `--no-dyadic-linear`: **2.11s** (443 it, `cells=460`) | Isolates $M=2$ linear wavelets (**11.1×** faster, **6.9×** fewer cells) |
+| `math_identities.c` | **0.99s** (64 it, `cells=221`) | `--no-dyadic-linear`: **1.43s** (91 it, `cells=304`) | Isolates $M=2$ linear wavelets (**1.44×** faster, **1.38×** fewer cells) |
+| `math_aerospace_kinematics.c` | **1.96s** (159 it, `cells=451`, `ulp=2`) | `--dyadic-libm-ulp 0`: **2.02s** (149 it, `cells=449`) | `libm` ULP soundness adds negligible solver overhead |

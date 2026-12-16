@@ -363,5 +363,6 @@ void bv_refinementt::log_dyadic_statistics() const
                    << ", total_cells=" << total_cells
                    << ", max_depth=" << max_depth
                    << ", pure_dyadic=" << pure_dyadic_ops
-                   << ", circuit_fallback=" << fallback_ops << messaget::eom;
+                   << ", circuit_fallback=" << fallback_ops
+                   << ", congruence_hits=" << congruence_hits << messaget::eom;
 }

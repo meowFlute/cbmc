@@ -122,6 +122,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(dyadic-step-bits):"                                                        \
   "(max-dyadic-splits):"                                                       \
   "(dyadic-underapprox)"                                                       \
+  "(dyadic-libm-ulp):"                                                         \
+  "(no-dyadic-congruence)"                                                     \
+  "(no-dyadic-linear)"                                                         \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -155,6 +158,12 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "circuit fallback\n"                                                         \
   " {y--dyadic-underapprox} \t enable under-approximation clamping in dyadic " \
   "refinement\n"                                                               \
+  " {y--dyadic-libm-ulp} {un} \t target libm ULP tolerance for non-sqrt "      \
+  "transcendentals (default 2, 0 for CR-libm)\n"                               \
+  " {y--no-dyadic-congruence} \t disable structural/commutative congruence "   \
+  "sharing in dyadic refinement (ablation)\n"                                  \
+  " {y--no-dyadic-linear} \t disable 1st-order piecewise-linear (M=2) "        \
+  "wavelet bounds in dyadic refinement (ablation)\n"                           \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \
