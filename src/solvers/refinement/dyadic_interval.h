@@ -133,12 +133,33 @@ struct float_boundt
     INTERVAL
   };
 
+  struct linear_mantissa_boundt
+  {
+    bool active = false;
+    unsigned u_bits = 0;     // s = f - cell.depth
+    mp_integer raw_base = 0; // cell.key * 2^s
+    bool res_sign = false;   // s_y
+    mp_integer res_exp = 0;  // E_y in [1, 2^e - 2]
+    int q = 0;               // nonzero in ALLOWED_Q, denominator 2^shift_r
+    unsigned shift_r = 4; // right-shift exponent for dyadic slope q / 2^shift_r
+    mp_integer c_lo = 0;
+    mp_integer c_hi = 0;
+  };
+
   kindt kind = kindt::EXACT_NAN;
   ieee_float_valuet lo;
   ieee_float_valuet hi;
+  bool may_be_nan = false;
+  linear_mantissa_boundt linear;
 
   /// Returns true iff \p witness violates this sound bound.
   bool excludes_witness(const ieee_float_valuet &witness) const;
+
+  /// Returns true iff (\p op0_raw, \p witness) violates either this sound
+  /// Haar bound or its attached linear mantissa envelope.
+  bool excludes_unary_witness(
+    const mp_integer &op0_raw,
+    const ieee_float_valuet &witness) const;
 };
 
 /// Exact host IEEE-754 fused multiply-add: round_rm(a * b + c).
@@ -226,18 +247,40 @@ enum class dyadic_math_opt
 {
   SIN,
   COS,
+  TAN,
   EXP,
   LOG,
   SQRT,
-  ATAN
+  ATAN,
+  ASIN,
+  ACOS
+};
+
+/// Supported binary `<math.h>` operations for 2D dyadic MRA refinement.
+enum class dyadic_binary_math_opt
+{
+  ATAN2,
+  HYPOT
 };
 
 /// Parse a `__CPROVER_dyadic_math_*` symbol identifier into \ref dyadic_math_opt.
 std::optional<dyadic_math_opt> parse_dyadic_math_op(const irep_idt &symbol_id);
 
+/// Parse a `__CPROVER_dyadic_math_*` symbol identifier into
+/// \ref dyadic_binary_math_opt.
+std::optional<dyadic_binary_math_opt>
+parse_dyadic_binary_math_op(const irep_idt &symbol_id);
+
 /// Compute rigorous sound output bounds for a unary `<math.h>` operation over
 /// the 1D IEEE-754 dyadic cell \p cell.
 float_boundt
 compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell);
+
+/// Compute rigorous sound output bounds for a binary `<math.h>` operation over
+/// the 2D IEEE-754 dyadic box (\p c0, \p c1).
+float_boundt compute_binary_math_bounds(
+  dyadic_binary_math_opt op,
+  const float_dyadic_cellt &c0,
+  const float_dyadic_cellt &c1);
 
 #endif // CPROVER_SOLVERS_REFINEMENT_DYADIC_INTERVAL_H

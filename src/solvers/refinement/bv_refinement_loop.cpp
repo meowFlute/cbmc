@@ -31,6 +31,8 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
   {
     log.progress() << "BV-Refinement: post-processing" << messaget::eom;
     finish_eager_conversion();
+    if(config_.refine_dyadic)
+      prop.set_one_shot_simplifier();
     post_processing_done = true;
   }
 

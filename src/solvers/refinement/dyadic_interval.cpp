@@ -17,6 +17,7 @@ Author: CBMC Contributors
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -270,9 +271,47 @@ bool float_boundt::excludes_witness(const ieee_float_valuet &witness) const
   case kindt::EXACT_BITS:
     return witness.pack() != lo.pack();
   case kindt::INTERVAL:
+    if(may_be_nan && witness.is_NaN())
+      return false;
     return witness.is_NaN() || witness < lo || witness > hi;
   }
   UNREACHABLE;
+}
+
+bool float_boundt::excludes_unary_witness(
+  const mp_integer &op0_raw,
+  const ieee_float_valuet &witness) const
+{
+  if(excludes_witness(witness))
+    return true;
+
+  if(!linear.active)
+    return false;
+
+  if(witness.is_NaN() || witness.is_infinity() || witness.is_zero())
+    return true;
+
+  const ieee_float_spect &spec = witness.spec;
+  const mp_integer frac_mod = power(2, spec.f);
+  const mp_integer exp_mod = power(2, spec.e);
+  const mp_integer w_raw = witness.pack();
+  const bool w_sign = witness.get_sign();
+  const mp_integer w_exp = (w_raw / frac_mod) % exp_mod;
+
+  if(w_sign != linear.res_sign || w_exp != linear.res_exp)
+    return true;
+
+  const mp_integer u = op0_raw - linear.raw_base;
+  if(u < 0 || u >= power(2, linear.u_bits))
+    return false;
+
+  const mp_integer m_y = w_raw % frac_mod;
+  const mp_integer l_hat =
+    (mp_integer(linear.q < 0 ? -linear.q : linear.q) * u) /
+    power(2, linear.shift_r);
+  const mp_integer diff = (linear.q > 0) ? (m_y - l_hat) : (m_y + l_hat);
+
+  return diff < linear.c_lo || diff > linear.c_hi;
 }
 
 ieee_float_valuet ieee_float_eval_fma(
@@ -1054,6 +1093,338 @@ bool interval_hits_multiple(
   const long double k_hi = std::floorl((b - offset) / period);
   return k_lo <= k_hi;
 }
+
+void try_attach_linear_mantissa_bound(
+  dyadic_math_opt op,
+  const float_dyadic_cellt &cell,
+  long double trig_ld_limit,
+  float_boundt &haar_bound)
+{
+  const ieee_float_spect &spec = cell.spec;
+  if(
+    cell.cell_class != float_cell_classt::FINITE_NONZERO ||
+    cell.prefix_bits < static_cast<unsigned>(1 + spec.e) ||
+    cell.excludes_zero || cell.excludes_inf_nan)
+  {
+    return;
+  }
+
+  if(spec.f <= cell.depth)
+    return;
+  const unsigned s = static_cast<unsigned>(spec.f - cell.depth);
+  if(s < 4)
+    return;
+
+  if(
+    haar_bound.kind != float_boundt::kindt::INTERVAL || haar_bound.may_be_nan ||
+    haar_bound.lo.is_zero() || haar_bound.hi.is_zero() ||
+    haar_bound.lo.is_NaN() || haar_bound.hi.is_NaN() ||
+    haar_bound.lo.is_infinity() || haar_bound.hi.is_infinity() ||
+    !haar_bound.lo.is_normal() || !haar_bound.hi.is_normal())
+  {
+    return;
+  }
+
+  if(!cell.lo.is_normal() || !cell.hi.is_normal())
+    return;
+
+  const mp_integer frac_mod = power(2, spec.f);
+  const mp_integer exp_mod = power(2, spec.e);
+
+  const bool s_x = cell.lo.get_sign();
+  if(cell.hi.get_sign() != s_x)
+    return;
+  const mp_integer ex_lo = (cell.lo.pack() / frac_mod) % exp_mod;
+  const mp_integer ex_hi = (cell.hi.pack() / frac_mod) % exp_mod;
+  if(ex_lo != ex_hi || ex_lo < 1 || ex_lo > exp_mod - 2)
+    return;
+
+  const bool s_y = haar_bound.lo.get_sign();
+  if(haar_bound.hi.get_sign() != s_y)
+    return;
+  const mp_integer ey_lo = (haar_bound.lo.pack() / frac_mod) % exp_mod;
+  const mp_integer ey_hi = (haar_bound.hi.pack() / frac_mod) % exp_mod;
+  if(ey_lo != ey_hi || ey_lo < 1 || ey_lo > exp_mod - 2)
+    return;
+
+  const mp_integer step = power(2, s);
+  const mp_integer raw_base = cell.key * step;
+  const std::uint64_t u_max = (std::uint64_t(1) << s) - 1;
+  const long double u_max_ld = static_cast<long double>(u_max);
+
+  ieee_float_valuet x_u0_v(spec), x_uU_v(spec);
+  x_u0_v.unpack(raw_base);
+  x_uU_v.unpack(raw_base + mp_integer(u_max));
+  const long double x0_ld = cell_value_to_ld(x_u0_v);
+  const long double xU_ld = cell_value_to_ld(x_uU_v);
+
+  if(
+    (op == dyadic_math_opt::SIN || op == dyadic_math_opt::COS ||
+     op == dyadic_math_opt::TAN) &&
+    std::max(std::fabsl(x0_ld), std::fabsl(xU_ld)) > trig_ld_limit)
+  {
+    return;
+  }
+  if(
+    (op == dyadic_math_opt::ASIN || op == dyadic_math_opt::ACOS) &&
+    std::max(std::fabsl(x0_ld), std::fabsl(xU_ld)) > 0.9999L)
+  {
+    return;
+  }
+
+  const int bias = (1 << (static_cast<int>(spec.e) - 1)) - 1;
+  const int e_x = static_cast<int>(numeric_cast_v<std::int64_t>(ex_lo));
+  const int e_y = static_cast<int>(numeric_cast_v<std::int64_t>(ey_lo));
+  const long double dx_du =
+    std::ldexpl(s_x ? -1.0L : 1.0L, e_x - bias - static_cast<int>(spec.f));
+  const long double y_sign = s_y ? -1.0L : 1.0L;
+  const long double base_y = std::ldexpl(1.0L, e_y - bias);
+  const long double gp_scale =
+    std::ldexpl(y_sign * (s_x ? -1.0L : 1.0L), e_x - e_y);
+
+  const auto eval_f_fp = [&](long double x, long double &fx, long double &fpx)
+  {
+    switch(op)
+    {
+    case dyadic_math_opt::SIN:
+      fx = std::sinl(x);
+      fpx = std::cosl(x);
+      return;
+    case dyadic_math_opt::COS:
+      fx = std::cosl(x);
+      fpx = -std::sinl(x);
+      return;
+    case dyadic_math_opt::TAN:
+      fx = std::tanl(x);
+      fpx = 1.0L + fx * fx;
+      return;
+    case dyadic_math_opt::EXP:
+      fx = std::expl(x);
+      fpx = fx;
+      return;
+    case dyadic_math_opt::LOG:
+      fx = std::logl(x);
+      fpx = 1.0L / x;
+      return;
+    case dyadic_math_opt::SQRT:
+      fx = std::sqrtl(x);
+      fpx = 0.5L / fx;
+      return;
+    case dyadic_math_opt::ATAN:
+      fx = std::atanl(x);
+      fpx = 1.0L / (1.0L + x * x);
+      return;
+    case dyadic_math_opt::ASIN:
+      fx = std::asinl(x);
+      fpx = 1.0L / std::sqrtl(1.0L - x * x);
+      return;
+    case dyadic_math_opt::ACOS:
+      fx = std::acosl(x);
+      fpx = -1.0L / std::sqrtl(1.0L - x * x);
+      return;
+    }
+    UNREACHABLE;
+  };
+
+  const auto eval_g_gp = [&](long double u_ld, long double &g, long double &gp)
+  {
+    const long double x = x0_ld + dx_du * u_ld;
+    long double fx = 0.0L;
+    long double fpx = 0.0L;
+    eval_f_fp(x, fx, fpx);
+    g = std::ldexpl(
+      y_sign * fx - base_y, static_cast<int>(spec.f) - (e_y - bias));
+    gp = gp_scale * fpx;
+  };
+
+  long double g0 = 0.0L, gp0 = 0.0L;
+  long double gU = 0.0L, gpU = 0.0L;
+  long double g_mid = 0.0L, gp_mid = 0.0L;
+  eval_g_gp(0.0L, g0, gp0);
+  eval_g_gp(u_max_ld, gU, gpU);
+  eval_g_gp(0.5L * u_max_ld, g_mid, gp_mid);
+
+  if(
+    !std::isfinite(g0) || !std::isfinite(gp0) || !std::isfinite(gU) ||
+    !std::isfinite(gpU) || !std::isfinite(g_mid))
+  {
+    return;
+  }
+
+  const long double alpha = (gU - g0) / u_max_ld;
+  if(!std::isfinite(alpha) || alpha == 0.0L)
+    return;
+
+  unsigned shift_r = 4u;
+  const unsigned max_shift_r = std::min(s, 20u);
+  while(shift_r < max_shift_r &&
+        std::fabsl(alpha) * std::ldexpl(1.0L, static_cast<int>(shift_r)) < 8.0L)
+  {
+    ++shift_r;
+  }
+  const long double scaled_alpha =
+    alpha * std::ldexpl(1.0L, static_cast<int>(shift_r));
+  if(!std::isfinite(scaled_alpha) || std::fabsl(scaled_alpha) < 0.5L)
+    return;
+
+  static constexpr int ALLOWED_Q[] = {-64, -48, -32, -24, -16, -12, -8, -6,
+                                      -4,  -3,  -2,  -1,  1,   2,   3,  4,
+                                      6,   8,   12,  16,  24,  32,  48, 64};
+
+  int best_q = ALLOWED_Q[0];
+  long double best_err =
+    std::fabsl(scaled_alpha - static_cast<long double>(best_q));
+  for(const int cand_q : ALLOWED_Q)
+  {
+    const long double err =
+      std::fabsl(scaled_alpha - static_cast<long double>(cand_q));
+    if(err < best_err)
+    {
+      best_err = err;
+      best_q = cand_q;
+    }
+  }
+
+  int sgn_fpp = 0;
+  switch(op)
+  {
+  case dyadic_math_opt::EXP:
+    sgn_fpp = 1;
+    break;
+  case dyadic_math_opt::LOG:
+  case dyadic_math_opt::SQRT:
+    sgn_fpp = -1;
+    break;
+  case dyadic_math_opt::ATAN:
+    sgn_fpp = s_x ? 1 : -1;
+    break;
+  case dyadic_math_opt::SIN:
+  case dyadic_math_opt::COS:
+    sgn_fpp = s_y ? 1 : -1;
+    break;
+  case dyadic_math_opt::TAN:
+    sgn_fpp = s_y ? -1 : 1;
+    break;
+  case dyadic_math_opt::ASIN:
+    sgn_fpp = s_x ? -1 : 1;
+    break;
+  case dyadic_math_opt::ACOS:
+    sgn_fpp = s_x ? 1 : -1;
+    break;
+  }
+  const int concavity_sign = sgn_fpp * (s_y ? -1 : 1);
+
+  const long double slope_q =
+    std::ldexpl(static_cast<long double>(best_q), -static_cast<int>(shift_r));
+  const long double R_0 = g0;
+  const long double R_U = gU - slope_q * u_max_ld;
+  const long double R_mid = g_mid - slope_q * (0.5L * u_max_ld);
+  const long double dR_0 = gp0 - slope_q;
+  const long double dR_U = gpU - slope_q;
+  const long double eps_d =
+    1e-13L * (1.0L + std::fabsl(gp0) + std::fabsl(gpU)) * u_max_ld;
+
+  long double R_min = 0.0L;
+  long double R_max = 0.0L;
+  if(concavity_sign > 0)
+  {
+    if(dR_0 > dR_U + 1e-11L)
+      return;
+    R_max = std::max(R_0, R_U);
+    const long double d0 = dR_0 - 1e-13L * (1.0L + std::fabsl(gp0));
+    const long double dU = dR_U + 1e-13L * (1.0L + std::fabsl(gpU));
+    if(d0 >= 0.0L)
+      R_min = R_0;
+    else if(dU <= 0.0L)
+      R_min = R_U;
+    else
+    {
+      const long double denom = d0 - dU;
+      if(std::fabsl(denom) < 1e-18L)
+        R_min = std::min(R_0, R_U);
+      else
+      {
+        const long double u_star =
+          std::clamp((R_U - R_0 - u_max_ld * dU) / denom, 0.0L, u_max_ld);
+        R_min = std::min(R_0 + d0 * u_star, R_U + dU * (u_star - u_max_ld));
+      }
+    }
+  }
+  else
+  {
+    if(dR_0 < dR_U - 1e-11L)
+      return;
+    R_min = std::min(R_0, R_U);
+    const long double d0 = dR_0 + 1e-13L * (1.0L + std::fabsl(gp0));
+    const long double dU = dR_U - 1e-13L * (1.0L + std::fabsl(gpU));
+    if(d0 <= 0.0L)
+      R_max = R_0;
+    else if(dU >= 0.0L)
+      R_max = R_U;
+    else
+    {
+      const long double denom = d0 - dU;
+      if(std::fabsl(denom) < 1e-18L)
+        R_max = std::max(R_0, R_U);
+      else
+      {
+        const long double u_star =
+          std::clamp((R_U - R_0 - u_max_ld * dU) / denom, 0.0L, u_max_ld);
+        R_max = std::max(R_0 + d0 * u_star, R_U + dU * (u_star - u_max_ld));
+      }
+    }
+  }
+
+  R_min = std::min(R_min, R_mid) - eps_d;
+  R_max = std::max(R_max, R_mid) + eps_d;
+
+  if(
+    !std::isfinite(R_min) || !std::isfinite(R_max) ||
+    std::fabsl(R_min) > 1e17L || std::fabsl(R_max) > 1e17L)
+  {
+    return;
+  }
+
+  long double c_lo_ld = 0.0L;
+  long double c_hi_ld = 0.0L;
+  if(best_q > 0)
+  {
+    c_lo_ld = std::floorl(R_min) - 4.0L;
+    c_hi_ld = std::ceill(R_max + 1.0L) + 4.0L;
+  }
+  else
+  {
+    c_lo_ld = std::floorl(R_min - 1.0L) - 4.0L;
+    c_hi_ld = std::ceill(R_max) + 4.0L;
+  }
+
+  if(
+    !std::isfinite(c_lo_ld) || !std::isfinite(c_hi_ld) ||
+    std::fabsl(c_lo_ld) > 1e17L || std::fabsl(c_hi_ld) > 1e17L)
+  {
+    return;
+  }
+
+  const mp_integer c_lo(static_cast<long long>(c_lo_ld));
+  const mp_integer c_hi(static_cast<long long>(c_hi_ld));
+  if(c_lo > c_hi)
+    return;
+
+  const mp_integer haar_span = abs_mp(
+    (haar_bound.hi.pack() % frac_mod) - (haar_bound.lo.pack() % frac_mod));
+  if((c_hi - c_lo) * 2 > haar_span)
+    return;
+
+  haar_bound.linear.active = true;
+  haar_bound.linear.u_bits = s;
+  haar_bound.linear.raw_base = raw_base;
+  haar_bound.linear.res_sign = s_y;
+  haar_bound.linear.res_exp = ey_lo;
+  haar_bound.linear.q = best_q;
+  haar_bound.linear.shift_r = shift_r;
+  haar_bound.linear.c_lo = c_lo;
+  haar_bound.linear.c_hi = c_hi;
+}
 } // namespace
 
 std::optional<dyadic_math_opt> parse_dyadic_math_op(const irep_idt &symbol_id)
@@ -1063,6 +1434,8 @@ std::optional<dyadic_math_opt> parse_dyadic_math_op(const irep_idt &symbol_id)
     {"__CPROVER_dyadic_math_sinf", dyadic_math_opt::SIN},
     {"__CPROVER_dyadic_math_cos", dyadic_math_opt::COS},
     {"__CPROVER_dyadic_math_cosf", dyadic_math_opt::COS},
+    {"__CPROVER_dyadic_math_tan", dyadic_math_opt::TAN},
+    {"__CPROVER_dyadic_math_tanf", dyadic_math_opt::TAN},
     {"__CPROVER_dyadic_math_exp", dyadic_math_opt::EXP},
     {"__CPROVER_dyadic_math_expf", dyadic_math_opt::EXP},
     {"__CPROVER_dyadic_math_log", dyadic_math_opt::LOG},
@@ -1071,6 +1444,26 @@ std::optional<dyadic_math_opt> parse_dyadic_math_op(const irep_idt &symbol_id)
     {"__CPROVER_dyadic_math_sqrtf", dyadic_math_opt::SQRT},
     {"__CPROVER_dyadic_math_atan", dyadic_math_opt::ATAN},
     {"__CPROVER_dyadic_math_atanf", dyadic_math_opt::ATAN},
+    {"__CPROVER_dyadic_math_asin", dyadic_math_opt::ASIN},
+    {"__CPROVER_dyadic_math_asinf", dyadic_math_opt::ASIN},
+    {"__CPROVER_dyadic_math_acos", dyadic_math_opt::ACOS},
+    {"__CPROVER_dyadic_math_acosf", dyadic_math_opt::ACOS},
+  };
+
+  const auto it = table.find(id2string(symbol_id));
+  if(it == table.end())
+    return std::nullopt;
+  return it->second;
+}
+
+std::optional<dyadic_binary_math_opt>
+parse_dyadic_binary_math_op(const irep_idt &symbol_id)
+{
+  static const std::unordered_map<std::string, dyadic_binary_math_opt> table = {
+    {"__CPROVER_dyadic_math_atan2", dyadic_binary_math_opt::ATAN2},
+    {"__CPROVER_dyadic_math_atan2f", dyadic_binary_math_opt::ATAN2},
+    {"__CPROVER_dyadic_math_hypot", dyadic_binary_math_opt::HYPOT},
+    {"__CPROVER_dyadic_math_hypotf", dyadic_binary_math_opt::HYPOT},
   };
 
   const auto it = table.find(id2string(symbol_id));
@@ -1099,6 +1492,10 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
   const ieee_float_valuet one = ieee_float_valuet::one(spec);
   const ieee_float_valuet mone = make_spec_val(spec, -1.0, -1.0f);
 
+  const long double pi = 3.141592653589793238462643383279502884L;
+  const long double two_pi = 2.0L * pi;
+  const long double half_pi = 0.5L * pi;
+
   // Special-class exact boundary handling.
   switch(cell.cell_class)
   {
@@ -1109,17 +1506,16 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     {
     case dyadic_math_opt::SIN:
     case dyadic_math_opt::COS:
+    case dyadic_math_opt::TAN:
+    case dyadic_math_opt::ASIN:
+    case dyadic_math_opt::ACOS:
       return exact_nan();
     case dyadic_math_opt::EXP:
     case dyadic_math_opt::LOG:
     case dyadic_math_opt::SQRT:
       return exact_val(ieee_float_valuet::plus_infinity(spec));
     case dyadic_math_opt::ATAN:
-    {
-      const long double half_pi = 1.570796326794896619231321691639751442L;
-      const ieee_float_valuet v = round_nearest_spec(spec, half_pi);
-      return exact_val(v);
-    }
+      return exact_val(round_nearest_spec(spec, half_pi));
     }
     UNREACHABLE;
   case float_cell_classt::MINUS_INF:
@@ -1127,29 +1523,32 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     {
     case dyadic_math_opt::SIN:
     case dyadic_math_opt::COS:
+    case dyadic_math_opt::TAN:
     case dyadic_math_opt::LOG:
     case dyadic_math_opt::SQRT:
+    case dyadic_math_opt::ASIN:
+    case dyadic_math_opt::ACOS:
       return exact_nan();
     case dyadic_math_opt::EXP:
       return exact_val(pzero);
     case dyadic_math_opt::ATAN:
-    {
-      const long double nhalf_pi = -1.570796326794896619231321691639751442L;
-      const ieee_float_valuet v = round_nearest_spec(spec, nhalf_pi);
-      return exact_val(v);
-    }
+      return exact_val(round_nearest_spec(spec, -half_pi));
     }
     UNREACHABLE;
   case float_cell_classt::PLUS_ZERO:
     switch(op)
     {
     case dyadic_math_opt::SIN:
+    case dyadic_math_opt::TAN:
     case dyadic_math_opt::SQRT:
     case dyadic_math_opt::ATAN:
+    case dyadic_math_opt::ASIN:
       return exact_val(pzero);
     case dyadic_math_opt::COS:
     case dyadic_math_opt::EXP:
       return exact_val(one);
+    case dyadic_math_opt::ACOS:
+      return exact_val(round_nearest_spec(spec, half_pi));
     case dyadic_math_opt::LOG:
       return exact_val(ieee_float_valuet::minus_infinity(spec));
     }
@@ -1158,12 +1557,16 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     switch(op)
     {
     case dyadic_math_opt::SIN:
+    case dyadic_math_opt::TAN:
     case dyadic_math_opt::SQRT:
     case dyadic_math_opt::ATAN:
+    case dyadic_math_opt::ASIN:
       return exact_val(nzero);
     case dyadic_math_opt::COS:
     case dyadic_math_opt::EXP:
       return exact_val(one);
+    case dyadic_math_opt::ACOS:
+      return exact_val(round_nearest_spec(spec, half_pi));
     case dyadic_math_opt::LOG:
       return exact_val(ieee_float_valuet::minus_infinity(spec));
     }
@@ -1181,6 +1584,13 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
   if((op == dyadic_math_opt::SQRT || op == dyadic_math_opt::LOG) && x_hi < 0.0L)
     return exact_nan();
 
+  if(
+    (op == dyadic_math_opt::ASIN || op == dyadic_math_opt::ACOS) &&
+    (x_lo > 1.0L || x_hi < -1.0L))
+  {
+    return exact_nan();
+  }
+
   // Exact IEEE-754 sqrt at a single point.
   if(op == dyadic_math_opt::SQRT && is_point)
   {
@@ -1189,33 +1599,54 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     return exact_val(make_spec_val(spec, std::sqrt(cell.lo.to_double()), 0.0f));
   }
 
-  // Exact libm range reduction for sin/cos on huge magnitudes at a point.
+  // Exact libm range reduction for sin/cos/tan on huge magnitudes at a point.
   const long double trig_ld_limit =
     (spec == ieee_float_spect::single_precision())
       ? 1e8L
       : ((std::numeric_limits<long double>::digits >= 64) ? 1e6L : 256.0L);
 
   if(
-    (op == dyadic_math_opt::SIN || op == dyadic_math_opt::COS) &&
+    (op == dyadic_math_opt::SIN || op == dyadic_math_opt::COS ||
+     op == dyadic_math_opt::TAN) &&
     std::max(std::fabsl(x_lo), std::fabsl(x_hi)) > trig_ld_limit)
   {
     if(!is_point)
+    {
+      if(op == dyadic_math_opt::TAN)
+      {
+        return float_boundt{
+          float_boundt::kindt::INTERVAL,
+          ieee_float_valuet::minus_infinity(spec),
+          ieee_float_valuet::plus_infinity(spec)};
+      }
       return float_boundt{float_boundt::kindt::INTERVAL, mone, one};
+    }
 
     if(spec == ieee_float_spect::single_precision())
     {
       const float x = cell.lo.to_float();
-      const float y = (op == dyadic_math_opt::SIN) ? std::sin(x) : std::cos(x);
-      const float lo_f = std::max(
-        -1.0f,
-        std::nextafterf(
-          std::nextafterf(y, -std::numeric_limits<float>::infinity()),
-          -std::numeric_limits<float>::infinity()));
-      const float hi_f = std::min(
-        1.0f,
-        std::nextafterf(
-          std::nextafterf(y, std::numeric_limits<float>::infinity()),
-          std::numeric_limits<float>::infinity()));
+      const float y =
+        (op == dyadic_math_opt::SIN)
+          ? std::sin(x)
+          : ((op == dyadic_math_opt::COS) ? std::cos(x) : std::tan(x));
+      if(!std::isfinite(y))
+      {
+        return float_boundt{
+          float_boundt::kindt::INTERVAL,
+          ieee_float_valuet::minus_infinity(spec),
+          ieee_float_valuet::plus_infinity(spec)};
+      }
+      float lo_f = std::nextafterf(
+        std::nextafterf(y, -std::numeric_limits<float>::infinity()),
+        -std::numeric_limits<float>::infinity());
+      float hi_f = std::nextafterf(
+        std::nextafterf(y, std::numeric_limits<float>::infinity()),
+        std::numeric_limits<float>::infinity());
+      if(op != dyadic_math_opt::TAN)
+      {
+        lo_f = std::max(-1.0f, lo_f);
+        hi_f = std::min(1.0f, hi_f);
+      }
       return float_boundt{
         float_boundt::kindt::INTERVAL,
         make_spec_val(spec, 0.0, lo_f),
@@ -1224,17 +1655,28 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     else
     {
       const double x = cell.lo.to_double();
-      const double y = (op == dyadic_math_opt::SIN) ? std::sin(x) : std::cos(x);
-      const double lo_d = std::max(
-        -1.0,
-        std::nextafter(
-          std::nextafter(y, -std::numeric_limits<double>::infinity()),
-          -std::numeric_limits<double>::infinity()));
-      const double hi_d = std::min(
-        1.0,
-        std::nextafter(
-          std::nextafter(y, std::numeric_limits<double>::infinity()),
-          std::numeric_limits<double>::infinity()));
+      const double y =
+        (op == dyadic_math_opt::SIN)
+          ? std::sin(x)
+          : ((op == dyadic_math_opt::COS) ? std::cos(x) : std::tan(x));
+      if(!std::isfinite(y))
+      {
+        return float_boundt{
+          float_boundt::kindt::INTERVAL,
+          ieee_float_valuet::minus_infinity(spec),
+          ieee_float_valuet::plus_infinity(spec)};
+      }
+      double lo_d = std::nextafter(
+        std::nextafter(y, -std::numeric_limits<double>::infinity()),
+        -std::numeric_limits<double>::infinity());
+      double hi_d = std::nextafter(
+        std::nextafter(y, std::numeric_limits<double>::infinity()),
+        std::numeric_limits<double>::infinity());
+      if(op != dyadic_math_opt::TAN)
+      {
+        lo_d = std::max(-1.0, lo_d);
+        hi_d = std::min(1.0, hi_d);
+      }
       return float_boundt{
         float_boundt::kindt::INTERVAL,
         make_spec_val(spec, lo_d, 0.0f),
@@ -1250,6 +1692,8 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
       return std::sinl(x);
     case dyadic_math_opt::COS:
       return std::cosl(x);
+    case dyadic_math_opt::TAN:
+      return std::tanl(x);
     case dyadic_math_opt::EXP:
       return std::expl(x);
     case dyadic_math_opt::LOG:
@@ -1258,6 +1702,10 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
       return std::sqrtl(x);
     case dyadic_math_opt::ATAN:
       return std::atanl(x);
+    case dyadic_math_opt::ASIN:
+      return std::asinl(x);
+    case dyadic_math_opt::ACOS:
+      return std::acosl(x);
     }
     UNREACHABLE;
   };
@@ -1282,6 +1730,23 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
       if(hi_v > one)
         hi_v = one;
     }
+    if(op == dyadic_math_opt::ASIN)
+    {
+      const ieee_float_valuet mhp = floor_to_spec(spec, -half_pi);
+      const ieee_float_valuet php = ceil_to_spec(spec, half_pi);
+      if(lo_v < mhp)
+        lo_v = mhp;
+      if(hi_v > php)
+        hi_v = php;
+    }
+    if(op == dyadic_math_opt::ACOS)
+    {
+      const ieee_float_valuet ppi = ceil_to_spec(spec, pi);
+      if(lo_v < pzero)
+        lo_v = pzero;
+      if(hi_v > ppi)
+        hi_v = ppi;
+    }
 
     if(rn_lo.pack() == rn_hi.pack())
       return exact_val(rn_lo);
@@ -1289,10 +1754,6 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
   }
 
   // Non-point interval [x_lo, x_hi].
-  const long double pi = 3.141592653589793238462643383279502884L;
-  const long double two_pi = 2.0L * pi;
-  const long double half_pi = 0.5L * pi;
-
   if(
     (op == dyadic_math_opt::SIN || op == dyadic_math_opt::COS) &&
     (x_hi - x_lo >= two_pi))
@@ -1300,8 +1761,36 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     return float_boundt{float_boundt::kindt::INTERVAL, mone, one};
   }
 
-  const long double y0 = eval_ld(x_lo);
-  const long double y1 = eval_ld(x_hi);
+  if(op == dyadic_math_opt::TAN)
+  {
+    const long double eps =
+      std::max(1e-13L, 1e-13L * std::max(std::fabsl(x_lo), std::fabsl(x_hi)));
+    if(
+      (x_hi - x_lo >= pi) ||
+      interval_hits_multiple(x_lo - eps, x_hi + eps, half_pi, pi))
+    {
+      return float_boundt{
+        float_boundt::kindt::INTERVAL,
+        ieee_float_valuet::minus_infinity(spec),
+        ieee_float_valuet::plus_infinity(spec)};
+    }
+  }
+
+  const bool domain_straddles_asin_acos =
+    (op == dyadic_math_opt::ASIN || op == dyadic_math_opt::ACOS) &&
+    (x_lo < -1.0L || x_hi > 1.0L);
+
+  const long double eval_x_lo =
+    (op == dyadic_math_opt::ASIN || op == dyadic_math_opt::ACOS)
+      ? std::max(x_lo, -1.0L)
+      : x_lo;
+  const long double eval_x_hi =
+    (op == dyadic_math_opt::ASIN || op == dyadic_math_opt::ACOS)
+      ? std::min(x_hi, 1.0L)
+      : x_hi;
+
+  const long double y0 = eval_ld(eval_x_lo);
+  const long double y1 = eval_ld(eval_x_hi);
   long double min_y = std::min(y0, y1);
   long double max_y = std::max(y0, y1);
 
@@ -1380,6 +1869,8 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
       hi_v = one;
     break;
   }
+  case dyadic_math_opt::TAN:
+    break;
   case dyadic_math_opt::EXP:
     if(lo_v < pzero)
       lo_v = pzero;
@@ -1404,7 +1895,228 @@ compute_unary_math_bounds(dyadic_math_opt op, const float_dyadic_cellt &cell)
     if(cell.hi < pzero && hi_v > nzero)
       hi_v = nzero;
     break;
+  case dyadic_math_opt::ASIN:
+  {
+    const ieee_float_valuet mhp = floor_to_spec(spec, -half_pi);
+    const ieee_float_valuet php = ceil_to_spec(spec, half_pi);
+    if(lo_v < mhp)
+      lo_v = mhp;
+    if(hi_v > php)
+      hi_v = php;
+    break;
+  }
+  case dyadic_math_opt::ACOS:
+  {
+    const ieee_float_valuet ppi = ceil_to_spec(spec, pi);
+    if(lo_v < pzero)
+      lo_v = pzero;
+    if(hi_v > ppi)
+      hi_v = ppi;
+    break;
+  }
   }
 
-  return float_boundt{float_boundt::kindt::INTERVAL, lo_v, hi_v};
+  float_boundt haar_bound{float_boundt::kindt::INTERVAL, lo_v, hi_v};
+  haar_bound.may_be_nan = domain_straddles_asin_acos;
+  if(!haar_bound.may_be_nan)
+    try_attach_linear_mantissa_bound(op, cell, trig_ld_limit, haar_bound);
+  return haar_bound;
+}
+
+float_boundt compute_binary_math_bounds(
+  dyadic_binary_math_opt op,
+  const float_dyadic_cellt &c0,
+  const float_dyadic_cellt &c1)
+{
+  const ieee_float_spect &spec = c0.spec;
+  PRECONDITION(c1.spec == spec);
+  PRECONDITION(
+    spec == ieee_float_spect::single_precision() ||
+    spec == ieee_float_spect::double_precision());
+
+  const auto exact_nan = [&]()
+  {
+    const ieee_float_valuet n = ieee_float_valuet::NaN(spec);
+    return float_boundt{float_boundt::kindt::EXACT_NAN, n, n};
+  };
+  const auto exact_val = [&](const ieee_float_valuet &v)
+  { return float_boundt{float_boundt::kindt::EXACT_BITS, v, v}; };
+  const ieee_float_valuet pzero = make_spec_val(spec, 0.0, 0.0f);
+  const ieee_float_valuet nzero = make_spec_val(spec, -0.0, -0.0f);
+
+  const bool c0_inf = c0.cell_class == float_cell_classt::PLUS_INF ||
+                      c0.cell_class == float_cell_classt::MINUS_INF;
+  const bool c1_inf = c1.cell_class == float_cell_classt::PLUS_INF ||
+                      c1.cell_class == float_cell_classt::MINUS_INF;
+  const bool c0_nan = c0.cell_class == float_cell_classt::NAN_CLASS;
+  const bool c1_nan = c1.cell_class == float_cell_classt::NAN_CLASS;
+
+  if(op == dyadic_binary_math_opt::HYPOT)
+  {
+    // C99 F.9.4.3: hypot(+-Inf, y) == +Inf even if y is NaN.
+    if(c0_inf || c1_inf)
+      return exact_val(ieee_float_valuet::plus_infinity(spec));
+    if(c0_nan || c1_nan)
+      return exact_nan();
+
+    const auto min_abs_ld = [&](const float_dyadic_cellt &c) -> long double
+    {
+      if(c.lo <= pzero && c.hi >= pzero)
+        return 0.0L;
+      return std::min(
+        std::fabsl(cell_value_to_ld(c.lo)), std::fabsl(cell_value_to_ld(c.hi)));
+    };
+    const auto max_abs_ld = [&](const float_dyadic_cellt &c) -> long double
+    {
+      return std::max(
+        std::fabsl(cell_value_to_ld(c.lo)), std::fabsl(cell_value_to_ld(c.hi)));
+    };
+
+    const long double min_ax = min_abs_ld(c0);
+    const long double min_ay = min_abs_ld(c1);
+    const long double max_ax = max_abs_ld(c0);
+    const long double max_ay = max_abs_ld(c1);
+
+    const bool is_2d_point =
+      (c0.lo.pack() == c0.hi.pack()) && (c1.lo.pack() == c1.hi.pack());
+
+    if(is_2d_point)
+    {
+      if(min_ax == 0.0L && min_ay == 0.0L)
+        return exact_val(pzero);
+      const long double y = std::hypotl(min_ax, min_ay);
+      const long double y_lo = pad_ld_outward(y, false, spec);
+      const long double y_hi = pad_ld_outward(y, true, spec);
+      const ieee_float_valuet rn_lo = round_nearest_spec(spec, y_lo);
+      const ieee_float_valuet rn_hi = round_nearest_spec(spec, y_hi);
+      if(rn_lo.pack() == rn_hi.pack())
+        return exact_val(rn_lo);
+      ieee_float_valuet lo_v = floor_to_spec(spec, y_lo);
+      ieee_float_valuet hi_v = ceil_to_spec(spec, y_hi);
+      if(lo_v < pzero)
+        lo_v = pzero;
+      return finalize_math_interval(lo_v, hi_v, true);
+    }
+
+    const long double min_y =
+      pad_ld_outward(std::hypotl(min_ax, min_ay), false, spec);
+    const long double max_y =
+      pad_ld_outward(std::hypotl(max_ax, max_ay), true, spec);
+    ieee_float_valuet lo_v = floor_to_spec(spec, min_y);
+    ieee_float_valuet hi_v = ceil_to_spec(spec, max_y);
+    if(lo_v < pzero)
+      lo_v = pzero;
+    return float_boundt{float_boundt::kindt::INTERVAL, lo_v, hi_v};
+  }
+
+  // ATAN2(y = c0, x = c1) per C99 Annex F.9.1.4.
+  if(c0_nan || c1_nan)
+    return exact_nan();
+
+  const long double pi = 3.141592653589793238462643383279502884L;
+  const long double half_pi = 0.5L * pi;
+  const ieee_float_valuet pi_lo = floor_to_spec(spec, -pi);
+  const ieee_float_valuet pi_hi = ceil_to_spec(spec, pi);
+
+  const auto clamp_pi_interval =
+    [&](ieee_float_valuet lo_v, ieee_float_valuet hi_v, bool is_point)
+  {
+    if(lo_v < pi_lo)
+      lo_v = pi_lo;
+    if(hi_v > pi_hi)
+      hi_v = pi_hi;
+    return finalize_math_interval(lo_v, hi_v, is_point);
+  };
+
+  const auto from_ld_outward = [&](long double val, bool is_point)
+  {
+    const long double y_lo = pad_ld_outward(val, false, spec);
+    const long double y_hi = pad_ld_outward(val, true, spec);
+    const ieee_float_valuet rn_lo = round_nearest_spec(spec, y_lo);
+    const ieee_float_valuet rn_hi = round_nearest_spec(spec, y_hi);
+    if(is_point && rn_lo.pack() == rn_hi.pack())
+      return exact_val(rn_lo);
+    return clamp_pi_interval(
+      floor_to_spec(spec, y_lo), ceil_to_spec(spec, y_hi), is_point);
+  };
+
+  const auto contains_zero_non_singleton = [&](const float_dyadic_cellt &c)
+  {
+    return (c.cell_class == float_cell_classt::FINITE_INTERVAL ||
+            c.cell_class == float_cell_classt::FINITE_NONZERO) &&
+           c.lo.pack() != c.hi.pack() && c.lo <= pzero && c.hi >= pzero;
+  };
+
+  if(contains_zero_non_singleton(c0) || contains_zero_non_singleton(c1))
+    return float_boundt{float_boundt::kindt::INTERVAL, pi_lo, pi_hi};
+
+  const bool y_zero = c0.cell_class == float_cell_classt::PLUS_ZERO ||
+                      c0.cell_class == float_cell_classt::MINUS_ZERO;
+  const bool x_zero = c1.cell_class == float_cell_classt::PLUS_ZERO ||
+                      c1.cell_class == float_cell_classt::MINUS_ZERO;
+
+  if(y_zero)
+  {
+    const bool y_neg = (c0.cell_class == float_cell_classt::MINUS_ZERO);
+    if(
+      c1.cell_class == float_cell_classt::PLUS_ZERO ||
+      c1.cell_class == float_cell_classt::PLUS_INF ||
+      (!c1_inf && !x_zero && !c1.lo.get_sign()))
+    {
+      return exact_val(y_neg ? nzero : pzero);
+    }
+    return from_ld_outward(y_neg ? -pi : pi, true);
+  }
+
+  if(x_zero)
+  {
+    const bool y_neg = c0_inf ? (c0.cell_class == float_cell_classt::MINUS_INF)
+                              : c0.lo.get_sign();
+    return from_ld_outward(y_neg ? -half_pi : half_pi, true);
+  }
+
+  if(c0_inf)
+  {
+    const bool y_neg = (c0.cell_class == float_cell_classt::MINUS_INF);
+    if(c1.cell_class == float_cell_classt::PLUS_INF)
+      return from_ld_outward(y_neg ? -0.25L * pi : 0.25L * pi, true);
+    if(c1.cell_class == float_cell_classt::MINUS_INF)
+      return from_ld_outward(y_neg ? -0.75L * pi : 0.75L * pi, true);
+    return from_ld_outward(y_neg ? -half_pi : half_pi, true);
+  }
+
+  if(c1_inf)
+  {
+    const bool y_neg = c0.lo.get_sign();
+    if(c1.cell_class == float_cell_classt::PLUS_INF)
+      return exact_val(y_neg ? nzero : pzero);
+    return from_ld_outward(y_neg ? -pi : pi, true);
+  }
+
+  // Both c0 and c1 are finite non-zero cells strictly inside one open quadrant.
+  const bool is_2d_point =
+    (c0.lo.pack() == c0.hi.pack()) && (c1.lo.pack() == c1.hi.pack());
+
+  const long double ys[2] = {cell_value_to_ld(c0.lo), cell_value_to_ld(c0.hi)};
+  const long double xs[2] = {cell_value_to_ld(c1.lo), cell_value_to_ld(c1.hi)};
+
+  if(is_2d_point)
+  {
+    const long double val = std::atan2l(ys[0], xs[0]);
+    if(val == 0.0L)
+      return exact_val(std::signbit(val) ? nzero : pzero);
+    return from_ld_outward(val, true);
+  }
+
+  const long double a00 = std::atan2l(ys[0], xs[0]);
+  const long double a01 = std::atan2l(ys[0], xs[1]);
+  const long double a10 = std::atan2l(ys[1], xs[0]);
+  const long double a11 = std::atan2l(ys[1], xs[1]);
+  const long double min_y =
+    pad_ld_outward(std::min({a00, a01, a10, a11}), false, spec);
+  const long double max_y =
+    pad_ld_outward(std::max({a00, a01, a10, a11}), true, spec);
+
+  return clamp_pi_interval(
+    floor_to_spec(spec, min_y), ceil_to_spec(spec, max_y), false);
 }

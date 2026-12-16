@@ -14,6 +14,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #endif
 
 #include <limits>
+#include <type_traits>
 
 #include <util/invariant.h>
 #include <util/threeval.h>
@@ -27,7 +28,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #endif
 
 #ifndef HAVE_MINISAT2
-#error "Expected HAVE_MINISAT2"
+#  error "Expected HAVE_MINISAT2"
 #endif
 
 void convert(const bvt &bv, Minisat::vec<Minisat::Lit> &dest)
@@ -57,7 +58,7 @@ void convert_assumptions(const bvt &bv, Minisat::vec<Minisat::Lit> &dest)
   }
 }
 
-template<typename T>
+template <typename T>
 tvt satcheck_minisat2_baset<T>::l_get(literalt a) const
 {
   if(a.is_true())
@@ -67,25 +68,25 @@ tvt satcheck_minisat2_baset<T>::l_get(literalt a) const
 
   tvt result;
 
-  if(a.var_no()>=(unsigned)solver->model.size())
+  if(a.var_no() >= (unsigned)solver->model.size())
     return tvt::unknown();
 
   using Minisat::lbool;
 
-  if(solver->model[a.var_no()]==l_True)
-    result=tvt(true);
-  else if(solver->model[a.var_no()]==l_False)
-    result=tvt(false);
+  if(solver->model[a.var_no()] == l_True)
+    result = tvt(true);
+  else if(solver->model[a.var_no()] == l_False)
+    result = tvt(false);
   else
     return tvt::unknown();
 
   if(a.sign())
-    result=!result;
+    result = !result;
 
   return result;
 }
 
-template<typename T>
+template <typename T>
 void satcheck_minisat2_baset<T>::set_polarity(literalt a, bool value)
 {
   PRECONDITION(!a.is_constant());
@@ -105,13 +106,13 @@ void satcheck_minisat2_baset<T>::set_polarity(literalt a, bool value)
   }
 }
 
-template<typename T>
+template <typename T>
 void satcheck_minisat2_baset<T>::interrupt()
 {
   solver->interrupt();
 }
 
-template<typename T>
+template <typename T>
 void satcheck_minisat2_baset<T>::clear_interrupt()
 {
   solver->clearInterrupt();
@@ -127,14 +128,14 @@ std::string satcheck_minisat_simplifiert::solver_text() const
   return "MiniSAT 2.2.1 with simplifier";
 }
 
-template<typename T>
+template <typename T>
 void satcheck_minisat2_baset<T>::add_variables()
 {
-  while((unsigned)solver->nVars()<no_variables())
+  while((unsigned)solver->nVars() < no_variables())
     solver->newVar();
 }
 
-template<typename T>
+template <typename T>
 void satcheck_minisat2_baset<T>::lcnf(const bvt &bv)
 {
   try
@@ -193,7 +194,7 @@ void satcheck_minisat2_baset<T>::lcnf(const bvt &bv)
 
 #ifndef _WIN32
 
-static Minisat::Solver *solver_to_interrupt=nullptr;
+static Minisat::Solver *solver_to_interrupt = nullptr;
 
 static void interrupt_solver(int signum)
 {
@@ -254,7 +255,12 @@ propt::resultt satcheck_minisat2_baset<T>::do_prop_solve(const bvt &assumptions)
         alarm(time_limit_seconds);
     }
 
-    lbool solver_result = solver->solveLimited(solver_assumptions);
+    lbool solver_result;
+    if constexpr(std::is_same_v<T, Minisat::SimpSolver>)
+      solver_result =
+        solver->solveLimited(solver_assumptions, true, one_shot_simplifier);
+    else
+      solver_result = solver->solveLimited(solver_assumptions);
 
     if(old_handler != SIG_ERR)
     {
@@ -271,7 +277,13 @@ propt::resultt satcheck_minisat2_baset<T>::do_prop_solve(const bvt &assumptions)
                     << messaget::eom;
     }
 
-    lbool solver_result = solver->solve(solver_assumptions) ? l_True : l_False;
+    lbool solver_result;
+    if constexpr(std::is_same_v<T, Minisat::SimpSolver>)
+      solver_result =
+        solver->solve(solver_assumptions, true, one_shot_simplifier) ? l_True
+                                                                     : l_False;
+    else
+      solver_result = solver->solve(solver_assumptions) ? l_True : l_False;
 
 #endif
 
@@ -297,12 +309,12 @@ propt::resultt satcheck_minisat2_baset<T>::do_prop_solve(const bvt &assumptions)
   catch(const Minisat::OutOfMemoryException &)
   {
     log.error() << "SAT checker ran out of memory" << messaget::eom;
-    status=statust::ERROR;
+    status = statust::ERROR;
     return resultt::P_ERROR;
   }
 }
 
-template<typename T>
+template <typename T>
 void satcheck_minisat2_baset<T>::set_assignment(literalt a, bool value)
 {
   PRECONDITION(!a.is_constant());
@@ -337,13 +349,13 @@ satcheck_minisat2_baset<T>::satcheck_minisat2_baset(
 template <typename T>
 satcheck_minisat2_baset<T>::~satcheck_minisat2_baset() = default;
 
-template<typename T>
+template <typename T>
 bool satcheck_minisat2_baset<T>::is_in_conflict(literalt a) const
 {
-  int v=a.var_no();
+  int v = a.var_no();
 
-  for(int i=0; i<solver->conflict.size(); i++)
-    if(var(solver->conflict[i])==v)
+  for(int i = 0; i < solver->conflict.size(); i++)
+    if(var(solver->conflict[i]) == v)
       return true;
 
   return false;

@@ -29,6 +29,7 @@ Author: CBMC Contributors
 
 #include <cmath>
 #include <random>
+#include <sstream>
 
 namespace
 {
@@ -527,10 +528,13 @@ TEST_CASE(
   const std::vector<dyadic_math_opt> ops = {
     dyadic_math_opt::SIN,
     dyadic_math_opt::COS,
+    dyadic_math_opt::TAN,
     dyadic_math_opt::EXP,
     dyadic_math_opt::LOG,
     dyadic_math_opt::SQRT,
-    dyadic_math_opt::ATAN};
+    dyadic_math_opt::ATAN,
+    dyadic_math_opt::ASIN,
+    dyadic_math_opt::ACOS};
 
   const auto eval_f32 = [&](dyadic_math_opt op, float x)
   {
@@ -543,6 +547,9 @@ TEST_CASE(
     case dyadic_math_opt::COS:
       r = std::cos(x);
       break;
+    case dyadic_math_opt::TAN:
+      r = std::tan(x);
+      break;
     case dyadic_math_opt::EXP:
       r = std::exp(x);
       break;
@@ -554,6 +561,12 @@ TEST_CASE(
       break;
     case dyadic_math_opt::ATAN:
       r = std::atan(x);
+      break;
+    case dyadic_math_opt::ASIN:
+      r = std::asin(x);
+      break;
+    case dyadic_math_opt::ACOS:
+      r = std::acos(x);
       break;
     }
     ieee_float_valuet iv = mk32(r);
@@ -573,6 +586,9 @@ TEST_CASE(
     case dyadic_math_opt::COS:
       r = std::cos(x);
       break;
+    case dyadic_math_opt::TAN:
+      r = std::tan(x);
+      break;
     case dyadic_math_opt::EXP:
       r = std::exp(x);
       break;
@@ -584,6 +600,12 @@ TEST_CASE(
       break;
     case dyadic_math_opt::ATAN:
       r = std::atan(x);
+      break;
+    case dyadic_math_opt::ASIN:
+      r = std::asin(x);
+      break;
+    case dyadic_math_opt::ACOS:
+      r = std::acos(x);
       break;
     }
     ieee_float_valuet iv = mk64(r);
@@ -1087,5 +1109,447 @@ TEST_CASE(
         }
       }
     }
+  }
+}
+
+SCENARIO(
+  "bv_refinementt dyadic refinement with SAT simplifier",
+  "[core][solvers][refinement][dyadic]")
+{
+  console_message_handlert message_handler;
+  message_handler.set_verbosity(0);
+
+  const floatbv_typet f32 = ieee_float_spect::single_precision().to_type();
+  const auto rm = ieee_floatt::rounding_mode_expr(ieee_floatt::ROUND_TO_EVEN);
+  const auto fconst = [&](float v)
+  {
+    ieee_float_valuet iv(f32);
+    iv.from_float(v);
+    return iv.to_expr();
+  };
+
+  GIVEN("A bv_refinementt solver backed by satcheckt (simplifier enabled)")
+  {
+    satcheckt satcheck(message_handler);
+    bv_refinementt::infot info;
+    info.ns = &empty_namespace;
+    info.prop = &satcheck;
+    info.message_handler = &message_handler;
+    info.refine_arrays = true;
+    info.refine_arithmetic = true;
+    info.refine_dyadic = true;
+    info.max_dyadic_splits = 8;
+
+    bv_refinementt solver(info);
+
+    const signedbv_typet s16(16);
+    const symbol_exprt i("i", s16);
+    const symbol_exprt j("j", s16);
+    const symbol_exprt x("x", f32);
+    const symbol_exprt y("y", f32);
+
+    // Constrain integer and float operands so multiple refinement rounds
+    // occur across repeated dec_solve() calls on the same SimpSolver.
+    solver << binary_relation_exprt(i, ID_ge, from_integer(10, s16));
+    solver << binary_relation_exprt(i, ID_le, from_integer(30, s16));
+    solver << binary_relation_exprt(j, ID_ge, from_integer(2, s16));
+    solver << binary_relation_exprt(j, ID_le, from_integer(5, s16));
+
+    solver << binary_relation_exprt(x, ID_ge, fconst(0.5f));
+    solver << binary_relation_exprt(x, ID_le, fconst(2.0f));
+    solver << binary_relation_exprt(y, ID_ge, fconst(0.5f));
+    solver << binary_relation_exprt(y, ID_le, fconst(2.0f));
+
+    const mathematical_function_typet fn_type({f32}, f32);
+    const symbol_exprt sinf_sym("__CPROVER_dyadic_math_sinf", fn_type);
+    const symbol_exprt expf_sym("__CPROVER_dyadic_math_expf", fn_type);
+
+    // Register all property handles before the first dec_solve(), matching
+    // goto_symex_property_decider's multi-property setup before SimpSolver runs.
+    const mult_exprt prod(i, j);
+    const div_exprt quot(prod, j);
+    const exprt h_int = solver.handle(not_exprt(equal_exprt(quot, i)));
+
+    const ieee_float_op_exprt xy_add(x, ID_floatbv_plus, y, rm);
+    const ieee_float_op_exprt yx_add(y, ID_floatbv_plus, x, rm);
+    const exprt h_add = solver.handle(not_exprt(equal_exprt(xy_add, yx_add)));
+
+    const floatbv_fma_exprt fma_xy(x, y, fconst(1.0f), rm);
+    const exprt h_fma_unsat =
+      solver.handle(binary_relation_exprt(fma_xy, ID_gt, fconst(5.1f)));
+    const exprt h_fma_sat =
+      solver.handle(binary_relation_exprt(fma_xy, ID_gt, fconst(4.5f)));
+
+    const function_application_exprt sin_x(sinf_sym, {x});
+    const function_application_exprt exp_x(expf_sym, {x});
+    const exprt h_sin =
+      solver.handle(binary_relation_exprt(sin_x, ID_gt, fconst(1.01f)));
+    const exprt h_exp_unsat =
+      solver.handle(binary_relation_exprt(exp_x, ID_lt, fconst(1.6f)));
+    const exprt h_exp_sat =
+      solver.handle(binary_relation_exprt(exp_x, ID_gt, fconst(7.0f)));
+
+    THEN("Sequential integer, float, FMA, and unary math properties hold")
+    {
+      REQUIRE(solver(h_int) == decision_proceduret::resultt::D_UNSATISFIABLE);
+      REQUIRE(solver(h_add) == decision_proceduret::resultt::D_UNSATISFIABLE);
+      REQUIRE(
+        solver(h_fma_unsat) == decision_proceduret::resultt::D_UNSATISFIABLE);
+      REQUIRE(solver(h_fma_sat) == decision_proceduret::resultt::D_SATISFIABLE);
+      REQUIRE(solver(h_sin) == decision_proceduret::resultt::D_UNSATISFIABLE);
+      REQUIRE(
+        solver(h_exp_unsat) == decision_proceduret::resultt::D_UNSATISFIABLE);
+      REQUIRE(solver(h_exp_sat) == decision_proceduret::resultt::D_SATISFIABLE);
+    }
+  }
+
+  GIVEN("A bv_refinementt solver with dyadic_underapprox and SAT simplifier")
+  {
+    satcheckt satcheck(message_handler);
+    bv_refinementt::infot info;
+    info.ns = &empty_namespace;
+    info.prop = &satcheck;
+    info.message_handler = &message_handler;
+    info.refine_arrays = true;
+    info.refine_arithmetic = true;
+    info.refine_dyadic = true;
+    info.dyadic_underapprox = true;
+
+    bv_refinementt solver(info);
+
+    const symbol_exprt x("x", f32);
+    const symbol_exprt y("y", f32);
+    solver << binary_relation_exprt(x, ID_ge, fconst(1.0f));
+    solver << binary_relation_exprt(x, ID_le, fconst(2.0f));
+    solver << binary_relation_exprt(y, ID_ge, fconst(1.0f));
+    solver << binary_relation_exprt(y, ID_le, fconst(2.0f));
+
+    const ieee_float_op_exprt prod(x, ID_floatbv_mult, y, rm);
+    const exprt h_u_unsat =
+      solver.handle(binary_relation_exprt(prod, ID_gt, fconst(4.1f)));
+    const exprt h_u_sat =
+      solver.handle(binary_relation_exprt(prod, ID_gt, fconst(3.5f)));
+
+    THEN("check_UNSAT and is_in_conflict work safely with simplifier")
+    {
+      REQUIRE(
+        solver(h_u_unsat) == decision_proceduret::resultt::D_UNSATISFIABLE);
+      REQUIRE(solver(h_u_sat) == decision_proceduret::resultt::D_SATISFIABLE);
+    }
+  }
+}
+
+TEST_CASE(
+  "Exhaustive 32768-float linear wavelet envelope sweep",
+  "[core][solvers][refinement][dyadic]")
+{
+  const ieee_float_spect f32 = ieee_float_spect::single_precision();
+  const auto mk32 = [&](float v)
+  {
+    ieee_float_valuet iv(f32);
+    iv.from_float(v);
+    return iv;
+  };
+
+  struct linear_case_t
+  {
+    dyadic_math_opt op;
+    float seed;
+  };
+
+  const std::vector<linear_case_t> cases = {
+    {dyadic_math_opt::SIN, 0.3f},
+    {dyadic_math_opt::SIN, -0.3f},
+    {dyadic_math_opt::COS, 0.6f},
+    {dyadic_math_opt::COS, -0.6f},
+    {dyadic_math_opt::TAN, 0.4f},
+    {dyadic_math_opt::TAN, -0.4f},
+    {dyadic_math_opt::EXP, 0.6f},
+    {dyadic_math_opt::EXP, -0.6f},
+    {dyadic_math_opt::LOG, 1.6f},
+    {dyadic_math_opt::LOG, 0.6f},
+    {dyadic_math_opt::SQRT, 1.5f},
+    {dyadic_math_opt::SQRT, 2.5f},
+    {dyadic_math_opt::ATAN, 0.6f},
+    {dyadic_math_opt::ATAN, -0.6f},
+    {dyadic_math_opt::ASIN, 0.4f},
+    {dyadic_math_opt::ASIN, -0.4f},
+    {dyadic_math_opt::ACOS, 0.4f},
+    {dyadic_math_opt::ACOS, -0.4f},
+  };
+
+  const auto eval_std = [](dyadic_math_opt op, float x) -> float
+  {
+    switch(op)
+    {
+    case dyadic_math_opt::SIN:
+      return std::sinf(x);
+    case dyadic_math_opt::COS:
+      return std::cosf(x);
+    case dyadic_math_opt::TAN:
+      return std::tanf(x);
+    case dyadic_math_opt::EXP:
+      return std::expf(x);
+    case dyadic_math_opt::LOG:
+      return std::logf(x);
+    case dyadic_math_opt::SQRT:
+      return std::sqrtf(x);
+    case dyadic_math_opt::ATAN:
+      return std::atanf(x);
+    case dyadic_math_opt::ASIN:
+      return std::asinf(x);
+    case dyadic_math_opt::ACOS:
+      return std::acosf(x);
+    }
+    UNREACHABLE;
+  };
+
+  const mp_integer frac_mod = power(2, f32.f);
+
+  for(const linear_case_t &tc : cases)
+  {
+    const ieee_float_valuet seed_v = mk32(tc.seed);
+    const float_dyadic_cellt cell =
+      make_float_dyadic_cell(f32, seed_v.pack(), 8);
+    const float_boundt bound = compute_unary_math_bounds(tc.op, cell);
+
+    INFO("op=" << static_cast<int>(tc.op) << " seed=" << tc.seed);
+    REQUIRE(bound.kind == float_boundt::kindt::INTERVAL);
+    REQUIRE(bound.linear.active);
+    REQUIRE(bound.linear.u_bits == 15);
+
+    const mp_integer haar_span =
+      ((bound.hi.pack() % frac_mod) - (bound.lo.pack() % frac_mod)) < 0
+        ? ((bound.lo.pack() % frac_mod) - (bound.hi.pack() % frac_mod))
+        : ((bound.hi.pack() % frac_mod) - (bound.lo.pack() % frac_mod));
+    const mp_integer linear_span = bound.linear.c_hi - bound.linear.c_lo;
+    REQUIRE(linear_span * 4 < haar_span);
+
+    const std::size_t count = 1u << 15;
+    for(std::size_t u = 0; u < count; ++u)
+    {
+      const mp_integer raw_x = bound.linear.raw_base + mp_integer(u);
+      ieee_float_valuet x_v(f32);
+      x_v.unpack(raw_x);
+      const float x_f = x_v.to_float();
+      const float y_f = eval_std(tc.op, x_f);
+      ieee_float_valuet y_v = mk32(y_f);
+      if(y_v.is_NaN())
+        y_v = ieee_float_valuet::NaN(f32);
+
+      INFO("u=" << u << " x=" << x_f << " y=" << y_f);
+      REQUIRE(!bound.excludes_unary_witness(raw_x, y_v));
+    }
+  }
+}
+
+TEST_CASE(
+  "Domain-straddle and asymptote math soundness",
+  "[core][solvers][refinement][dyadic]")
+{
+  const ieee_float_spect f32 = ieee_float_spect::single_precision();
+  const auto mk32 = [&](float v)
+  {
+    ieee_float_valuet iv(f32);
+    iv.from_float(v);
+    return iv;
+  };
+  const ieee_float_valuet nan32 = ieee_float_valuet::NaN(f32);
+  const ieee_float_valuet pinf32 = ieee_float_valuet::plus_infinity(f32);
+  const ieee_float_valuet ninf32 = ieee_float_valuet::minus_infinity(f32);
+
+  // asinf / acosf cells straddling +1.0f and -1.0f.
+  for(const float s : {1.0f, -1.0f})
+  {
+    const float_dyadic_cellt c_straddle =
+      make_float_prefix_cell(f32, mk32(s).pack(), 8);
+    for(const dyadic_math_opt op :
+        {dyadic_math_opt::ASIN, dyadic_math_opt::ACOS})
+    {
+      const float_boundt b = compute_unary_math_bounds(op, c_straddle);
+      REQUIRE(b.kind == float_boundt::kindt::INTERVAL);
+      REQUIRE(b.may_be_nan);
+      REQUIRE(!b.linear.active);
+      REQUIRE(!b.excludes_witness(nan32));
+      const float y_end =
+        (op == dyadic_math_opt::ASIN) ? std::asinf(s) : std::acosf(s);
+      REQUIRE(!b.excludes_witness(mk32(y_end)));
+      REQUIRE(!b.excludes_witness(mk32(
+        (op == dyadic_math_opt::ASIN) ? std::asinf(0.8f * s)
+                                      : std::acosf(0.8f * s))));
+    }
+  }
+
+  // tanf straddling pi/2 returns [-Inf, +Inf].
+  {
+    const float_dyadic_cellt c_pole =
+      make_float_dyadic_cell(f32, mk32(1.57f).pack(), 2);
+    const float_boundt b =
+      compute_unary_math_bounds(dyadic_math_opt::TAN, c_pole);
+    REQUIRE(b.kind == float_boundt::kindt::INTERVAL);
+    REQUIRE(b.lo.pack() == ninf32.pack());
+    REQUIRE(b.hi.pack() == pinf32.pack());
+  }
+
+  // hypotf(+-Inf, NaN) == +Inf per C99 F.9.4.3.
+  {
+    const float_dyadic_cellt c_pinf =
+      make_float_prefix_cell(f32, pinf32.pack(), 32);
+    const float_dyadic_cellt c_ninf =
+      make_float_prefix_cell(f32, ninf32.pack(), 32);
+    const float_dyadic_cellt c_nan =
+      make_float_prefix_cell(f32, nan32.pack(), 32);
+
+    const float_boundt b1 =
+      compute_binary_math_bounds(dyadic_binary_math_opt::HYPOT, c_pinf, c_nan);
+    REQUIRE(b1.kind == float_boundt::kindt::EXACT_BITS);
+    REQUIRE(b1.lo.pack() == pinf32.pack());
+
+    const float_boundt b2 =
+      compute_binary_math_bounds(dyadic_binary_math_opt::HYPOT, c_nan, c_ninf);
+    REQUIRE(b2.kind == float_boundt::kindt::EXACT_BITS);
+    REQUIRE(b2.lo.pack() == pinf32.pack());
+  }
+
+  // atan2f across all 4 quadrants + (+-0.0f, -1.0f) branch cut.
+  {
+    const float_dyadic_cellt c_pzero =
+      make_float_prefix_cell(f32, mk32(0.0f).pack(), 32);
+    const float_dyadic_cellt c_nzero =
+      make_float_prefix_cell(f32, mk32(-0.0f).pack(), 32);
+    const float_dyadic_cellt c_m1 =
+      make_float_dyadic_cell(f32, mk32(-1.0f).pack(), 4);
+
+    const float_boundt b_cut_pos =
+      compute_binary_math_bounds(dyadic_binary_math_opt::ATAN2, c_pzero, c_m1);
+    REQUIRE(!b_cut_pos.excludes_witness(mk32(std::atan2f(0.0f, -1.0f))));
+
+    const float_boundt b_cut_neg =
+      compute_binary_math_bounds(dyadic_binary_math_opt::ATAN2, c_nzero, c_m1);
+    REQUIRE(!b_cut_neg.excludes_witness(mk32(std::atan2f(-0.0f, -1.0f))));
+
+    const std::vector<float> quad_vals = {0.75f, -0.75f, 1.5f, -1.5f};
+    for(const float y : quad_vals)
+    {
+      for(const float x : quad_vals)
+      {
+        const float_dyadic_cellt cy =
+          make_float_ladder_cell(f32, mk32(y).pack(), false, 1);
+        const float_dyadic_cellt cx =
+          make_float_ladder_cell(f32, mk32(x).pack(), false, 1);
+        const float_boundt b =
+          compute_binary_math_bounds(dyadic_binary_math_opt::ATAN2, cy, cx);
+        REQUIRE(!b.excludes_witness(mk32(std::atan2f(y, x))));
+      }
+    }
+  }
+}
+
+TEST_CASE(
+  "Congruence cache and activation-literal reclamation",
+  "[core][solvers][refinement][dyadic]")
+{
+  const floatbv_typet f32 = ieee_float_spect::single_precision().to_type();
+  const auto rm = ieee_floatt::rounding_mode_expr(ieee_floatt::ROUND_TO_EVEN);
+  const auto fconst = [&](float v)
+  {
+    ieee_float_valuet iv(f32);
+    iv.from_float(v);
+    return iv.to_expr();
+  };
+
+  SECTION("Commutative structural sharing shares single approximationt")
+  {
+    std::ostringstream oss;
+    stream_message_handlert msg_handler(oss);
+    msg_handler.set_verbosity(10);
+
+    satcheckt satcheck(msg_handler);
+    bv_refinementt::infot info;
+    info.ns = &empty_namespace;
+    info.prop = &satcheck;
+    info.message_handler = &msg_handler;
+    info.refine_arrays = true;
+    info.refine_arithmetic = true;
+    info.refine_dyadic = true;
+
+    bv_refinementt solver(info);
+
+    const symbol_exprt a("a", f32);
+    const symbol_exprt b("b", f32);
+    const symbol_exprt c("c", f32);
+
+    const ieee_float_op_exprt add_ab(a, ID_floatbv_plus, b, rm);
+    const ieee_float_op_exprt add_ba(b, ID_floatbv_plus, a, rm);
+    const floatbv_fma_exprt fma_abc(a, b, c, rm);
+    const floatbv_fma_exprt fma_bac(b, a, c, rm);
+
+    const exprt prop_expr =
+      and_exprt(equal_exprt(add_ab, add_ba), equal_exprt(fma_abc, fma_bac));
+    const exprt h = solver.handle(not_exprt(prop_expr));
+
+    REQUIRE(solver(h) == decision_proceduret::resultt::D_UNSATISFIABLE);
+
+    const std::string log_str = oss.str();
+    REQUIRE(
+      log_str.find(
+        "Dyadic MRA ops: int=0, float=2, math=0, total_cells=0, max_depth=0, "
+        "pure_dyadic=2, circuit_fallback=0") != std::string::npos);
+  }
+
+  SECTION("Activation-literal reclamation after max_dyadic_splits=2 fallback")
+  {
+    std::ostringstream oss;
+    stream_message_handlert msg_handler(oss);
+    msg_handler.set_verbosity(10);
+
+    satcheckt satcheck(msg_handler);
+    bv_refinementt::infot info;
+    info.ns = &empty_namespace;
+    info.prop = &satcheck;
+    info.message_handler = &msg_handler;
+    info.refine_arrays = true;
+    info.refine_arithmetic = true;
+    info.refine_dyadic = true;
+    info.max_dyadic_splits = 2;
+    info.max_dyadic_splits_explicit = true;
+
+    bv_refinementt solver(info);
+
+    const signedbv_typet s16(16);
+    const symbol_exprt i("i", s16);
+    const symbol_exprt j("j", s16);
+    solver << binary_relation_exprt(i, ID_ge, from_integer(1, s16));
+    solver << binary_relation_exprt(i, ID_le, from_integer(180, s16));
+    solver << binary_relation_exprt(j, ID_ge, from_integer(1, s16));
+    solver << binary_relation_exprt(j, ID_le, from_integer(180, s16));
+
+    const mult_exprt prod(i, j);
+    const exprt h_sat =
+      solver.handle(equal_exprt(prod, from_integer(17 * 19, s16)));
+    const exprt h_sat2 =
+      solver.handle(equal_exprt(prod, from_integer(41 * 43, s16)));
+    const exprt h_unsat =
+      solver.handle(binary_relation_exprt(prod, ID_lt, from_integer(1, s16)));
+
+    const symbol_exprt x("x", f32);
+    const symbol_exprt y("y", f32);
+    solver << binary_relation_exprt(x, ID_ge, fconst(1.0f));
+    solver << binary_relation_exprt(x, ID_le, fconst(3.0f));
+    solver << binary_relation_exprt(y, ID_ge, fconst(1.0f));
+    solver << binary_relation_exprt(y, ID_le, fconst(3.0f));
+
+    const ieee_float_op_exprt fprod(x, ID_floatbv_mult, y, rm);
+    const exprt h_fsat =
+      solver.handle(equal_exprt(fprod, fconst(2.25f * 1.5f)));
+    const exprt h_funsat =
+      solver.handle(binary_relation_exprt(fprod, ID_gt, fconst(9.1f)));
+
+    REQUIRE(solver(h_sat) == decision_proceduret::resultt::D_SATISFIABLE);
+    REQUIRE(solver(h_sat2) == decision_proceduret::resultt::D_SATISFIABLE);
+    REQUIRE(solver(h_unsat) == decision_proceduret::resultt::D_UNSATISFIABLE);
+    REQUIRE(solver(h_fsat) == decision_proceduret::resultt::D_SATISFIABLE);
+    REQUIRE(solver(h_funsat) == decision_proceduret::resultt::D_UNSATISFIABLE);
+    REQUIRE(oss.str().find("circuit_fallback=2") != std::string::npos);
   }
 }

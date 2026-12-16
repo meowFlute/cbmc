@@ -17,10 +17,12 @@ Author: CBMC Contributors
 class goto_modelt;
 class message_handlert;
 
-/// Rewrite calls to standard unary `<math.h>` functions (`sin`, `sinf`, `cos`,
-/// `cosf`, `exp`, `expf`, `log`, `logf`, `sqrt`, `sqrtf`, `atan`, `atanf`)
-/// lacking user-defined bodies into `function_application_exprt` assignments
-/// targeting `__CPROVER_dyadic_math_<name>` symbols.
+/// Rewrite calls to standard `<math.h>` functions (`fabs`, `fabsf`, `sin`,
+/// `sinf`, `cos`, `cosf`, `tan`, `tanf`, `exp`, `expf`, `log`, `logf`, `sqrt`,
+/// `sqrtf`, `atan`, `atanf`, `asin`, `asinf`, `acos`, `acosf`, `atan2`,
+/// `atan2f`, `hypot`, `hypotf`) lacking user-defined bodies into
+/// `abs_exprt` or `function_application_exprt` assignments targeting
+/// `__CPROVER_dyadic_math_<name>` symbols.
 void lower_dyadic_math(
   goto_modelt &goto_model,
   message_handlert &message_handler);

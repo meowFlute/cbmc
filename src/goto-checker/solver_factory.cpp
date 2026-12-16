@@ -211,9 +211,6 @@ get_sat_solver(message_handlert &message_handler, const optionst &options)
 {
   const bool no_simplifier = options.get_bool_option("beautify") ||
                              !options.get_bool_option("sat-preprocessor") ||
-                             options.get_bool_option("refine") ||
-                             options.get_bool_option("refine-arithmetic") ||
-                             options.get_bool_option("refine-dyadic") ||
                              options.get_bool_option("refine-strings");
 
   if(options.is_set("sat-solver"))
@@ -446,8 +443,11 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
     }
   }
   if(options.is_set("max-dyadic-splits"))
+  {
     info.max_dyadic_splits =
       options.get_unsigned_int_option("max-dyadic-splits");
+    info.max_dyadic_splits_explicit = true;
+  }
   info.dyadic_underapprox = options.get_bool_option("dyadic-underapprox");
   info.message_handler = &message_handler;
 
@@ -489,8 +489,11 @@ solver_factoryt::get_string_refinement()
     }
   }
   if(options.is_set("max-dyadic-splits"))
+  {
     info.max_dyadic_splits =
       options.get_unsigned_int_option("max-dyadic-splits");
+    info.max_dyadic_splits_explicit = true;
+  }
   info.dyadic_underapprox = options.get_bool_option("dyadic-underapprox");
   info.message_handler = &message_handler;
 

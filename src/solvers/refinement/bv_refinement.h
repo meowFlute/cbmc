@@ -17,6 +17,7 @@ Author: Daniel Kroening, kroening@kroening.com
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -44,6 +45,8 @@ private:
     unsigned dyadic_step_bits = 3;
     /// Maximum local cell splits per binary/ternary operator before fallback
     unsigned max_dyadic_splits = 64;
+    /// True if max_dyadic_splits was explicitly overridden on the CLI
+    bool max_dyadic_splits_explicit = false;
     /// Enable under-approximation operand zero-clamping in dyadic mode
     bool dyadic_underapprox = false;
   };
@@ -122,6 +125,7 @@ private:
     unsigned deep_splits = 0;
     unsigned max_depth_reached = 0;
     bool fell_back_to_circuit = false;
+    literalt cell_active_lit = const_literal(true);
     std::vector<std::size_t> upstream_deps;
 
     std::array<std::vector<exprt>, 3> operand_under_assumptions;
@@ -170,8 +174,37 @@ private:
 
   // MEMBERS
 
+  struct approx_cache_keyt
+  {
+    irep_idt op_tag;
+    irep_idt type_id;
+    std::size_t width = 0;
+    std::vector<unsigned> rm_lits;
+    std::vector<std::vector<unsigned>> op_lits;
+
+    bool operator<(const approx_cache_keyt &other) const
+    {
+      if(op_tag != other.op_tag)
+        return op_tag < other.op_tag;
+      if(type_id != other.type_id)
+        return type_id < other.type_id;
+      if(width != other.width)
+        return width < other.width;
+      if(rm_lits != other.rm_lits)
+        return rm_lits < other.rm_lits;
+      return op_lits < other.op_lits;
+    }
+  };
+
+  struct approx_cache_entryt
+  {
+    bvt result_bv;
+    std::size_t approx_id = 0;
+  };
+
   bool progress;
   std::list<approximationt> approximations;
+  std::map<approx_cache_keyt, approx_cache_entryt> approx_cache;
   std::unordered_map<unsigned, std::size_t> var_to_dep_group;
   std::vector<std::vector<std::size_t>> dep_groups;
   std::vector<std::size_t> singleton_dep_group;

@@ -6,7 +6,6 @@ Author: Daniel Kroening, kroening@kroening.com
 
 \*******************************************************************/
 
-
 #ifndef CPROVER_SOLVERS_SAT_SATCHECK_MINISAT2_H
 #define CPROVER_SOLVERS_SAT_SATCHECK_MINISAT2_H
 
@@ -27,7 +26,7 @@ namespace Minisat // NOLINT(readability/namespace)
 class Solver; // IWYU pragma: keep
 // NOLINTNEXTLINE(readability/identifiers)
 class SimpSolver; // IWYU pragma: keep
-}
+} // namespace Minisat
 
 template <typename T>
 class satcheck_minisat2_baset : public cnf_solvert, public hardness_collectort
@@ -64,7 +63,7 @@ public:
 
   void set_time_limit_seconds(uint32_t lim) override
   {
-    time_limit_seconds=lim;
+    time_limit_seconds = lim;
   }
 
 protected:
@@ -72,25 +71,30 @@ protected:
 
   std::unique_ptr<T> solver;
   uint32_t time_limit_seconds;
+  bool one_shot_simplifier = false;
 
   void add_variables();
 };
 
-class satcheck_minisat_no_simplifiert:
-  public satcheck_minisat2_baset<Minisat::Solver>
+class satcheck_minisat_no_simplifiert
+  : public satcheck_minisat2_baset<Minisat::Solver>
 {
 public:
   using satcheck_minisat2_baset<Minisat::Solver>::satcheck_minisat2_baset;
   std::string solver_text() const override;
 };
 
-class satcheck_minisat_simplifiert:
-  public satcheck_minisat2_baset<Minisat::SimpSolver>
+class satcheck_minisat_simplifiert
+  : public satcheck_minisat2_baset<Minisat::SimpSolver>
 {
 public:
   using satcheck_minisat2_baset<Minisat::SimpSolver>::satcheck_minisat2_baset;
   std::string solver_text() const override final;
   void set_frozen(literalt a) override final;
+  void set_one_shot_simplifier() override final
+  {
+    one_shot_simplifier = true;
+  }
   bool is_eliminated(literalt a) const;
 };
 
