@@ -1,0 +1,16 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^operations shared: 4 of 8 \(
+ floatbv_typecast 3/6[ )]
+ floatbv_mult 1/2[ )]
+--
+^warning: ignoring
+--
+Float-to-double, int-to-float and float-to-int conversions of copies reuse one
+circuit, as does the multiplication by the constant 0.5f. NaN (f != f) and
+values outside the range of int are excluded where the comparison would not
+hold or the conversion is undefined.

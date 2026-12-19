@@ -1,0 +1,23 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^operations shared: 9 of 18 \(
+ \+ 2/4[ )]
+ \* 1/2[ )]
+ unary- 2/4[ )]
+ shl 1/2[ )]
+ lshr 1/2[ )]
+ / 1/2[ )]
+ mod 1/2[ )]
+--
+^warning: ignoring
+--
+--share-float-ops also reuses integer arithmetic and shift circuits whose
+operands are the same literals. Division and remainder by the constant 7 are
+shared because the divisor is provably non-zero (see
+share-float-ops-division for a divisor that may be zero). The simplifier turns
+a - b into a + -b before the formula is built, so the subtractions count as two
+additions and two negations: + 2/4 and unary- 2/4 together with -a and -x.

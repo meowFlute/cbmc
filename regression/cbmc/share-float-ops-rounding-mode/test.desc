@@ -1,0 +1,18 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^\[main\.assertion\.1\] line \d+ assertion p\.u == q\.u: FAILURE$
+^\[main\.assertion\.2\] line \d+ assertion p\.u == q\.u: FAILURE$
+^VERIFICATION FAILED$
+^operations shared: 0 of 2 \(
+--
+^warning: ignoring
+--
+A float operation is reused only when its rounding mode is a valid constant and
+equal to the rounding mode of the circuit it would reuse. The two additions use
+a nondeterministic rounding mode: they are not candidates for sharing (hence
+2 operations in total, the two multiplications), and both assertions must fail.
+If they shared a circuit, the first assertion would wrongly succeed; the same
+holds for the multiplications if the rounding mode were left out of the key.

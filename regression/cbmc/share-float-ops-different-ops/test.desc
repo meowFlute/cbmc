@@ -1,0 +1,18 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^\[main\.assertion\.1\] line \d+ assertion a - b == y - x: FAILURE$
+^\[main\.assertion\.2\] line \d+ assertion a \* b == x \+ y: FAILURE$
+^\[main\.assertion\.3\] line \d+ assertion p\.u == q\.u: FAILURE$
+^VERIFICATION FAILED$
+^operations shared: 0 of 8 \(
+--
+^warning: ignoring
+--
+Soundness control: operations that differ in the operation or in the order of
+the operands of a non-commutative operation must not share a circuit. All three
+assertions must fail, and nothing is shared. (The simplifier turns a - b and
+y - x into a + -b and y + -x, so the eight candidates are three additions, two
+negations, a multiplication and the two float divisions.)
