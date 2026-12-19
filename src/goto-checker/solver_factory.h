@@ -126,6 +126,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(no-dyadic-congruence)"                                                     \
   "(no-dyadic-linear)"                                                         \
   "(no-dyadic-lazy-congruence)"                                                \
+  "(polynorm)"                                                                 \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -167,6 +168,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "wavelet bounds in dyadic refinement (ablation)\n"                           \
   " {y--no-dyadic-lazy-congruence} \t disable witness-driven functional "      \
   "consistency lemmas in dyadic refinement (ablation)\n"                       \
+  " {y--polynorm} \t share circuits of integer terms with equal polynomial "   \
+  "normal form over Z_2^w (experimental)\n"                                    \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

@@ -368,6 +368,9 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_default()
 
   set_decision_procedure_time_limit(*bv_pointers);
 
+  if(options.get_bool_option("polynorm"))
+    bv_pointers->enable_polynorm();
+
   std::unique_ptr<boolbvt> boolbv = std::move(bv_pointers);
   return std::make_unique<solvert>(std::move(boolbv), std::move(sat_solver));
 }
@@ -462,6 +465,8 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
   std::unique_ptr<boolbvt> decision_procedure =
     std::make_unique<bv_refinementt>(info);
   set_decision_procedure_time_limit(*decision_procedure);
+  if(options.get_bool_option("polynorm"))
+    decision_procedure->enable_polynorm();
   return std::make_unique<solvert>(
     std::move(decision_procedure), std::move(prop));
 }
@@ -892,6 +897,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("no-dyadic-lazy-congruence"))
     options.set_option("no-dyadic-lazy-congruence", true);
+
+  if(cmdline.isset("polynorm"))
+    options.set_option("polynorm", true);
 
   if(cmdline.isset("refine"))
   {

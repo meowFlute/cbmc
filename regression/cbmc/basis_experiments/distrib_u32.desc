@@ -1,0 +1,9 @@
+CORE
+distrib_u32.c
+--polynorm --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^polynorm: terms \d+, cache hits [1-9]
+--
+^warning: ignoring

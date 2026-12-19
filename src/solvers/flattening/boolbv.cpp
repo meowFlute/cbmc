@@ -24,6 +24,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <solvers/floatbv/float_utils.h>
 
 #include "literal_vector_expr.h"
+#include "polynomial_normal_form.h"
 
 #include <algorithm>
 
@@ -57,7 +58,20 @@ const bvt &boolbvt::convert_bv(
   // Iterators into hash_maps do not remain valid when inserting
   // more elements recursively. C++11 §23.2.5/13
   // However, the _reference_ to the entry does!
-  cache_entry = convert_bitvector(expr);
+  if(polynorm && polynorm_sharingt::applies(expr))
+  {
+    // Equal normal form => equal function of the atoms => share literals.
+    // Only fully converted vectors are stored.
+    if(const bvt *shared = polynorm->lookup(expr))
+      cache_entry = *shared;
+    else
+    {
+      cache_entry = convert_bitvector(expr);
+      polynorm->store(expr, cache_entry);
+    }
+  }
+  else
+    cache_entry = convert_bitvector(expr);
 
   INVARIANT_WITH_DIAGNOSTICS(
     !expected_width || cache_entry.size() == *expected_width,
@@ -79,6 +93,17 @@ const bvt &boolbvt::convert_bv(
   }
 
   return cache_entry;
+}
+
+void boolbvt::enable_polynorm()
+{
+  if(!polynorm)
+    polynorm = std::make_shared<polynorm_sharingt>();
+}
+
+void boolbvt::print_polynorm_statistics()
+{
+  polynorm->print_statistics(log);
 }
 
 exprt boolbvt::handle(const exprt &expr)

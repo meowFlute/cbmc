@@ -25,6 +25,8 @@ Author: Daniel Kroening, kroening@kroening.com
 #include "boolbv_width.h"
 #include "bv_utils.h" // IWYU pragma: keep
 
+#include <memory>
+
 class binary_overflow_exprt;
 class bitreverse_exprt;
 class bswap_exprt;
@@ -45,6 +47,8 @@ class unary_overflow_exprt;
 class union_typet;
 class update_bit_exprt;
 class update_bits_exprt;
+
+class polynorm_sharingt;
 
 class boolbvt:public arrayst
 {
@@ -86,7 +90,13 @@ public:
     finish_eager_conversion_quantifiers();
     functions.finish_eager_conversion();
     SUB::finish_eager_conversion();
+    if(polynorm)
+      print_polynorm_statistics();
   }
+
+  /// Share the circuits of terms with equal word-level polynomial normal
+  /// form (`--polynorm`, see polynomial_normal_form.h).
+  void enable_polynorm();
 
   enum class unbounded_arrayt { U_NONE, U_ALL, U_AUTO };
   unbounded_arrayt unbounded_array;
@@ -137,6 +147,10 @@ protected:
 
   typedef std::unordered_map<const exprt, bvt, irep_hash> bv_cachet;
   bv_cachet bv_cache;
+
+  // --polynorm; null when off (shared_ptr: polynorm_sharingt is incomplete)
+  std::shared_ptr<polynorm_sharingt> polynorm;
+  void print_polynorm_statistics();
 
   bool type_conversion(
     const typet &src_type, const bvt &src,
