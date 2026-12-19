@@ -14,6 +14,11 @@ Author: Daniel Kroening, kroening@kroening.com
 
 #include <solvers/flattening/bv_pointers.h>
 
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
+
 #define MAX_STATE 10000
 
 class bv_refinementt:public bv_pointerst
@@ -28,6 +33,10 @@ private:
     bool refine_arrays=true;
     /// Enable arithmetic refinement
     bool refine_arithmetic=true;
+    /// Enforce functional consistency between approximations of the same
+    /// operator: approximations with identical operand literals share one
+    /// result, and equal operand values imply equal results (added lazily)
+    bool refine_congruence = false;
   };
 public:
   struct infot:public configt
@@ -101,11 +110,36 @@ private:
   void check_UNSAT();
   void arrays_overapproximated();
   void freeze_lazy_constraints();
+  approximationt &new_approximation(const exprt &expr, bvt &bv);
+  bool add_congruence_lemmas();
 
   // MEMBERS
 
   bool progress;
   std::list<approximationt> approximations;
+
+  /// Structural sharing of approximations: operator, type and the literals of
+  /// the operands (sorted for commutative operators)
+  struct approximation_keyt
+  {
+    irep_idt id;
+    typet type;
+    std::vector<std::vector<unsigned>> operands;
+
+    bool operator<(const approximation_keyt &other) const
+    {
+      if(id != other.id)
+        return id < other.id;
+      if(type != other.type)
+        return type < other.type;
+      return operands < other.operands;
+    }
+  };
+  std::map<approximation_keyt, approximationt *> approximation_cache;
+  /// Pairs of approximations (by id) that already have a congruence lemma
+  std::set<std::pair<std::size_t, std::size_t>> congruence_pairs;
+  std::size_t congruence_sharing_hits = 0;
+  std::size_t congruence_lemmas = 0;
 
 protected:
   // use gui format

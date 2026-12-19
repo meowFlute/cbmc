@@ -10,6 +10,9 @@ Author: Daniel Kroening, kroening@kroening.com
 
 #include <util/xml.h>
 
+#include <algorithm>
+#include <tuple>
+
 bv_refinementt::bv_refinementt(const infot &info)
   : bv_pointerst(*info.ns, *info.prop, *info.message_handler),
     progress(false),
@@ -55,6 +58,10 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
         log.status() << "BV-Refinement: got SAT, and it simulates => SAT"
                      << messaget::eom;
         log.statistics() << "Total iterations: " << iteration << messaget::eom;
+        if(config_.refine_congruence)
+          log.statistics() << "Congruence: sharing hits "
+                           << congruence_sharing_hits << ", lazy lemmas "
+                           << congruence_lemmas << messaget::eom;
         return resultt::D_SATISFIABLE;
       }
       else
@@ -70,6 +77,10 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
           << "BV-Refinement: got UNSAT, and the proof passes => UNSAT"
           << messaget::eom;
         log.statistics() << "Total iterations: " << iteration << messaget::eom;
+        if(config_.refine_congruence)
+          log.statistics() << "Congruence: sharing hits "
+                           << congruence_sharing_hits << ", lazy lemmas "
+                           << congruence_lemmas << messaget::eom;
         return resultt::D_UNSATISFIABLE;
       }
       else
@@ -127,8 +138,61 @@ void bv_refinementt::check_SAT()
   for(approximationt &approximation : this->approximations)
     get_values(approximation);
 
+  if(config_.refine_congruence && add_congruence_lemmas())
+    progress = true;
+
   for(approximationt &approximation : this->approximations)
     check_SAT(approximation);
+}
+
+/// Lazy Ackermann expansion: for every pair of approximations of the same
+/// operator whose operand values coincide in the current model but whose
+/// results differ, add (operands equal) => (results equal). The constraint
+/// holds in every model of the exact formula because the operator is a
+/// function of its operands (including the rounding mode for floating-point
+/// operations). Each pair is constrained at most once.
+/// \return true if a constraint was added
+bool bv_refinementt::add_congruence_lemmas()
+{
+  using value_keyt =
+    std::tuple<irep_idt, typet, mp_integer, mp_integer, mp_integer>;
+  std::map<value_keyt, approximationt *> representative;
+  bool added = false;
+
+  for(approximationt &a : approximations)
+  {
+    value_keyt key{
+      a.expr.id(),
+      a.expr.type(),
+      a.op0_value,
+      a.no_operands >= 2 ? a.op1_value : mp_integer(0),
+      a.no_operands >= 3 ? a.op2_value : mp_integer(0)};
+
+    const auto ins = representative.emplace(std::move(key), &a);
+    if(ins.second)
+      continue;
+
+    approximationt &b = *ins.first->second;
+    if(a.result_value == b.result_value)
+      continue;
+
+    if(!congruence_pairs.insert(std::minmax(a.id_nr, b.id_nr)).second)
+      continue;
+
+    bvt operands_equal;
+    operands_equal.push_back(bv_utils.equal(a.op0_bv, b.op0_bv));
+    if(a.no_operands >= 2)
+      operands_equal.push_back(bv_utils.equal(a.op1_bv, b.op1_bv));
+    if(a.no_operands >= 3)
+      operands_equal.push_back(bv_utils.equal(a.op2_bv, b.op2_bv));
+
+    prop.l_set_to_true(prop.limplies(
+      prop.land(operands_equal), bv_utils.equal(a.result_bv, b.result_bv)));
+    ++congruence_lemmas;
+    added = true;
+  }
+
+  return added;
 }
 
 void bv_refinementt::check_UNSAT()

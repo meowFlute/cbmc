@@ -481,6 +481,49 @@ bv_refinementt::approximationt &
 bv_refinementt::add_approximation(
   const exprt &expr, bvt &bv)
 {
+  if(!config_.refine_congruence)
+    return new_approximation(expr, bv);
+
+  // Every approximated operator is a function of its operands (for
+  // floating-point operations the rounding mode is the third operand), so
+  // approximations with the same operand literals can share one result.
+  // Converting the operands here is cached by boolbvt, so new_approximation
+  // gets the same literals.
+  approximation_keyt key;
+  key.id = expr.id();
+  key.type = expr.type();
+  for(const auto &op : expr.operands())
+  {
+    std::vector<unsigned> lits;
+    for(const literalt &l : convert_bv(op))
+      lits.push_back(l.get());
+    key.operands.push_back(std::move(lits));
+  }
+  const bool commutative = expr.id() == ID_mult ||
+                           expr.id() == ID_floatbv_plus ||
+                           expr.id() == ID_floatbv_mult;
+  if(commutative && key.operands.size() >= 2 &&
+     key.operands[1] < key.operands[0])
+  {
+    std::swap(key.operands[0], key.operands[1]);
+  }
+
+  const auto hit = approximation_cache.find(key);
+  if(hit != approximation_cache.end())
+  {
+    ++congruence_sharing_hits;
+    bv = hit->second->result_bv;
+    return *hit->second;
+  }
+
+  approximationt &a = new_approximation(expr, bv);
+  approximation_cache.emplace(std::move(key), &a);
+  return a;
+}
+
+bv_refinementt::approximationt &
+bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
+{
   approximations.push_back(approximationt(approximations.size()));
   approximationt &a=approximations.back();
 
