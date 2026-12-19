@@ -72,6 +72,7 @@ protected:
 
   std::unique_ptr<T> solver;
   uint32_t time_limit_seconds;
+  bool one_shot_simplifier = false;
 
   void add_variables();
 };
@@ -91,6 +92,10 @@ public:
   using satcheck_minisat2_baset<Minisat::SimpSolver>::satcheck_minisat2_baset;
   std::string solver_text() const override final;
   void set_frozen(literalt a) override final;
+  void set_one_shot_simplifier() override final
+  {
+    one_shot_simplifier = true;
+  }
   bool is_eliminated(literalt a) const;
 };
 

@@ -116,6 +116,12 @@ public:
   // an incremental solver may remove any variables that aren't frozen
   virtual void set_frozen(literalt) { }
 
+  // Experiment (ported from the dyadic fork): run the SAT preprocessor only
+  // before the first incremental call. Solvers without one ignore this.
+  virtual void set_one_shot_simplifier()
+  {
+  }
+
   // Resource limits:
   virtual void set_time_limit_seconds(uint32_t)
   {

@@ -40,6 +40,9 @@ private:
     /// Experiment only: start each approximation without the operands-zero
     /// under-approximation (as the dyadic fork does by default)
     bool refine_underapprox = true;
+    /// Experiment only: run the SAT preprocessor once, not before every
+    /// refinement iteration (as the dyadic fork does)
+    bool refine_one_shot_simplifier = false;
   };
 public:
   struct infot:public configt

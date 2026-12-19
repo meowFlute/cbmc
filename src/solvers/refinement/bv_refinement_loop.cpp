@@ -29,6 +29,8 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
   // do the usual post-processing
   log.progress() << "BV-Refinement: post-processing" << messaget::eom;
   finish_eager_conversion();
+  if(config_.refine_one_shot_simplifier)
+    prop.set_one_shot_simplifier();
 
   log.debug() << "Solving with " << prop.solver_text() << messaget::eom;
 
