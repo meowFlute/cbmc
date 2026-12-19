@@ -125,6 +125,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(dyadic-libm-ulp):"                                                         \
   "(no-dyadic-congruence)"                                                     \
   "(no-dyadic-linear)"                                                         \
+  "(no-dyadic-lazy-congruence)"                                                \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -164,6 +165,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "sharing in dyadic refinement (ablation)\n"                                  \
   " {y--no-dyadic-linear} \t disable 1st-order piecewise-linear (M=2) "        \
   "wavelet bounds in dyadic refinement (ablation)\n"                           \
+  " {y--no-dyadic-lazy-congruence} \t disable witness-driven functional "      \
+  "consistency lemmas in dyadic refinement (ablation)\n"                       \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \
