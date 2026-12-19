@@ -15,6 +15,7 @@ Author: Daniel Kroening, kroening@kroening.com
 //
 
 #include <map>
+#include <set>
 #include <tuple>
 
 #include <util/endianness_map.h>
@@ -102,7 +103,9 @@ public:
   /// and integer arithmetic (see is_shareable_op). Each of those circuits is
   /// a function of its input literals, so this is sound; it recovers sharing
   /// that the expression-keyed bv_cache misses when equal values reach an
-  /// operation through different SSA symbols.
+  /// operation through different SSA symbols. Operands of commutative
+  /// operations (integer + and *, float + and *) are sorted before the
+  /// lookup, so a*b and b*a share one circuit.
   bool share_float_ops = false;
 
   mp_integer get_value(const bvt &bv)
@@ -159,6 +162,10 @@ protected:
   std::map<shared_op_keyt, bvt> shared_op_cache;
   // per operation: (circuits reused, circuits built)
   std::map<irep_idt, std::pair<std::size_t, std::size_t>> shared_op_stats;
+  // commutative operations (see commutative_operands in boolbv.cpp): operand
+  // orders seen so far, and hits the order-sensitive key would have missed
+  std::set<shared_op_keyt> shared_op_orders_seen;
+  std::map<irep_idt, std::size_t> shared_op_commuted;
   bool is_shareable_op(const exprt &);
   bvt convert_shared_op(const exprt &);
   void report_shared_ops();

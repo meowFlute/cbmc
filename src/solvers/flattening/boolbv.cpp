@@ -167,13 +167,69 @@ bool boolbvt::is_shareable_op(const exprt &expr)
   return false;
 }
 
+/// Number of leading operands of a shareable operation that can be permuted
+/// without changing its result, 0 if none.
+/// - Integer + and * whose operands all have the result type: all operands.
+///   Two's-complement addition and multiplication are commutative and
+///   associative as bit-vector functions (and bv_utilst::unsigned_multiplier
+///   itself swaps its operands when one is constant).
+/// - Float + and * (floatbv_plus, floatbv_mult): the two value operands only;
+///   operand 2 is the rounding mode. float_utilst::add_sub and float_utilst::mul
+///   compute every field of the unpacked result (sign, exponent, fraction, NaN,
+///   infinity, zero) as a symmetric function of the two operands, and pack()
+///   returns one canonical NaN whatever the operands' payloads, so the output
+///   bits do not depend on operand order (argument in the experiment's notes).
+static std::size_t commutative_operands(const exprt &expr)
+{
+  const irep_idt &id = expr.id();
+  if(
+    (id == ID_plus || id == ID_mult) && is_integer_type(expr.type()) &&
+    expr.operands().size() >= 2)
+  {
+    for(const auto &op : expr.operands())
+      if(op.type() != expr.type())
+        return 0;
+    return expr.operands().size();
+  }
+  if(
+    (id == ID_floatbv_plus || id == ID_floatbv_mult) &&
+    expr.type().id() == ID_floatbv && expr.operands().size() == 3 &&
+    expr.operands()[0].type() == expr.type() &&
+    expr.operands()[1].type() == expr.type())
+  {
+    return 2;
+  }
+  return 0;
+}
+
 bvt boolbvt::convert_shared_op(const exprt &expr)
 {
-  shared_op_keyt key{expr.id(), expr.type(), {}, {}};
+  std::vector<std::pair<typet, bvt>> operands;
   for(const auto &op : expr.operands())
+    operands.emplace_back(op.type(), convert_bv(op));
+
+  // Commutative operations: key on the sorted operands, so that a*b and b*a
+  // share one circuit. new_order records whether this operand order (the
+  // v5 key) is new, to count the hits only the normalisation finds.
+  bool new_order = false;
+  const std::size_t n_commutative = commutative_operands(expr);
+  if(n_commutative >= 2)
   {
-    std::get<2>(key).push_back(op.type());
-    std::get<3>(key).push_back(convert_bv(op));
+    shared_op_keyt as_given{expr.id(), expr.type(), {}, {}};
+    for(const auto &op : operands)
+    {
+      std::get<2>(as_given).push_back(op.first);
+      std::get<3>(as_given).push_back(op.second);
+    }
+    new_order = shared_op_orders_seen.insert(std::move(as_given)).second;
+    std::sort(operands.begin(), operands.begin() + n_commutative);
+  }
+
+  shared_op_keyt key{expr.id(), expr.type(), {}, {}};
+  for(auto &op : operands)
+  {
+    std::get<2>(key).push_back(std::move(op.first));
+    std::get<3>(key).push_back(std::move(op.second));
   }
 
   auto &stats = shared_op_stats[expr.id()];
@@ -181,6 +237,8 @@ bvt boolbvt::convert_shared_op(const exprt &expr)
   if(hit != shared_op_cache.end())
   {
     ++stats.first;
+    if(new_order)
+      ++shared_op_commuted[expr.id()];
     return hit->second;
   }
 
@@ -204,8 +262,17 @@ void boolbvt::report_shared_ops()
              << entry.second.first + entry.second.second;
     }
   }
+  std::size_t commuted = 0;
+  std::ostringstream commuted_detail;
+  for(const auto &entry : shared_op_commuted)
+  {
+    commuted += entry.second;
+    commuted_detail << ' ' << entry.first << ' ' << entry.second;
+  }
   log.statistics() << "operations shared: " << hits << " of " << total
                    << " (shared/total:" << detail.str() << ")"
+                   << "; found only by commutative normalisation: "
+                   << commuted << " (" << commuted_detail.str() << " )"
                    << messaget::eom;
 }
 
