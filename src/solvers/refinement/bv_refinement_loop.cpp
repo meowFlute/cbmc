@@ -471,4 +471,22 @@ void bv_refinementt::log_dyadic_statistics() const
                    << ", congruence_hits=" << congruence_hits
                    << ", lazy_congruence_lemmas=" << lazy_congruence_lemmas
                    << messaget::eom;
+  if(config_.dyadic_lsb_cells)
+  {
+    std::size_t lsb_lemmas = 0;
+    std::size_t lsb_max_k = 0;
+    std::size_t lsb_exact = 0;
+    for(const approximationt &a : approximations)
+    {
+      lsb_lemmas += a.lsb_lemmas;
+      lsb_max_k = std::max(lsb_max_k, a.lsb_k);
+      if(a.lsb_exact)
+        lsb_exact++;
+    }
+    // lsb_exact operators reached k = width (the exact circuit); they are
+    // also counted in circuit_fallback above
+    log.statistics() << "Dyadic LSB cells: lsb lemmas " << lsb_lemmas
+                     << ", max k " << lsb_max_k << ", exact " << lsb_exact
+                     << messaget::eom;
+  }
 }

@@ -1543,11 +1543,31 @@ void bv_refinementt::check_SAT(approximationt &a)
       if((a.expr.id() == ID_div || a.expr.id() == ID_mod) && a.op1_value == 0)
         return;
 
-      if(
-        eval_int_exact_raw(
-          a.expr.id(), a.op0_value, a.op1_value, width, is_signed) ==
-        a.result_value)
+      const mp_integer exact_raw = eval_int_exact_raw(
+        a.expr.id(), a.op0_value, a.op1_value, width, is_signed);
+      if(exact_raw == a.result_value)
+        return;
+
+      // --dyadic-lsb-cells: if the witness disagrees in the low bits, refine
+      // with an exact LSB slice instead of an MSB cell (dyadic_lsb.cpp).
+      if(const std::size_t k = lsb_refinement_width(a, exact_raw, width); k)
       {
+        if(k < width)
+        {
+          emit_lsb_lemma(a, k);
+          return;
+        }
+        // k == width: the slice is the exact multiplier
+        emit_full_int_circuit();
+        a.over_state = MAX_STATE;
+        a.fell_back_to_circuit = true;
+        a.lsb_exact = true;
+        a.lsb_k = width;
+        a.lsb_lemmas++;
+        progress = true;
+        log.status() << "Found spurious '" << a.as_string()
+                     << "' (dyadic LSB slice k=" << k
+                     << " is the exact circuit)" << messaget::eom;
         return;
       }
 

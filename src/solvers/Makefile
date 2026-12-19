@@ -160,6 +160,7 @@ SRC = $(BOOLEFORCE_SRC) \
       qbf/qdimacs_core.cpp \
       refinement/bv_refinement_loop.cpp \
       refinement/dyadic_interval.cpp \
+      refinement/dyadic_lsb.cpp \
       refinement/refine_arithmetic.cpp \
       refinement/refine_arrays.cpp \
       strings/array_pool.cpp \

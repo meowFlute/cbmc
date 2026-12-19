@@ -59,6 +59,9 @@ private:
     /// approximations whose operand literals differ but whose operand values
     /// coincide in a SAT witness (ablation flag)
     bool dyadic_lazy_congruence = true;
+    /// Refine integer multiplications with exact low-bit slices when a
+    /// spurious witness disagrees in its low bits (see dyadic_lsb.h)
+    bool dyadic_lsb_cells = false;
   };
 
 public:
@@ -138,6 +141,11 @@ private:
     bool fell_back_to_circuit = false;
     literalt cell_active_lit = const_literal(true);
     std::vector<std::size_t> upstream_deps;
+    /// Width of the widest LSB slice lemma asserted (--dyadic-lsb-cells)
+    std::size_t lsb_k = 0;
+    unsigned lsb_lemmas = 0;
+    /// The LSB route reached k = width, i.e., the exact circuit
+    bool lsb_exact = false;
 
     std::array<std::vector<exprt>, 3> operand_under_assumptions;
     std::array<unsigned, 3> operand_under_free_bits = {0, 0, 0};
@@ -178,6 +186,11 @@ private:
   void arrays_overapproximated();
   void freeze_lazy_constraints();
   void log_dyadic_statistics() const;
+  std::size_t lsb_refinement_width(
+    const approximationt &a,
+    const mp_integer &exact_raw,
+    std::size_t width) const;
+  void emit_lsb_lemma(approximationt &a, std::size_t k);
   bool add_lazy_congruence_lemmas();
   bool is_witness_covered(const approximationt &a) const;
   void rebuild_topo_order();
