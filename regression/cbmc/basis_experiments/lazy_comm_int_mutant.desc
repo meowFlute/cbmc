@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+lazy_comm_int_mutant.c
+--refine-dyadic --dyadic-lazy-commutative --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+lazy_commutative_lemmas=\d+
+--
+^warning: ignoring

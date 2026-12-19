@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+lazy_comm_float.c
+--refine-dyadic --dyadic-lazy-commutative --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+congruence_hits=0, lazy_congruence_lemmas=\d+, lazy_commutative_lemmas=[1-9]
+--
+^warning: ignoring

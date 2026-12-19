@@ -59,6 +59,9 @@ private:
     /// approximations whose operand literals differ but whose operand values
     /// coincide in a SAT witness (ablation flag)
     bool dyadic_lazy_congruence = true;
+    /// Let the lazy congruence lemmas relate commuted operands of integer
+    /// mult/plus and floatbv mult/plus (x*y vs y'*x')
+    bool dyadic_lazy_commutative = false;
     /// Refine integer multiplications with exact low-bit slices when a
     /// spurious witness disagrees in its low bits (see dyadic_lsb.h)
     bool dyadic_lsb_cells = false;
@@ -192,6 +195,7 @@ private:
     std::size_t width) const;
   void emit_lsb_lemma(approximationt &a, std::size_t k);
   bool add_lazy_congruence_lemmas();
+  bool is_lazy_commutative(const approximationt &a) const;
   bool is_witness_covered(const approximationt &a) const;
   void rebuild_topo_order();
   void record_bv_dep_group(const bvt &bv, std::size_t group_id);
@@ -233,6 +237,8 @@ private:
   std::size_t congruence_hits = 0;
   std::set<std::pair<std::size_t, std::size_t>> lazy_congruence_pairs;
   std::size_t lazy_congruence_lemmas = 0;
+  std::set<std::pair<std::size_t, std::size_t>> lazy_commutative_pairs;
+  std::size_t lazy_commutative_lemmas = 0;
   std::unordered_map<unsigned, std::size_t> var_to_dep_group;
   std::vector<std::vector<std::size_t>> dep_groups;
   std::vector<std::size_t> singleton_dep_group;

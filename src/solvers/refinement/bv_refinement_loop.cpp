@@ -392,6 +392,12 @@ bool bv_refinementt::add_lazy_congruence_lemmas()
       key.ops.push_back(a.op1_value);
     if(a.no_operands >= 3)
       key.ops.push_back(a.op2_value);
+    // With --dyadic-lazy-commutative, key commutative operators by the
+    // unordered pair of operand values, so that x*y and y'*x' collide when
+    // the witness has x == x' and y == y'.
+    const bool commutative = is_lazy_commutative(a);
+    if(commutative && key.ops[1] < key.ops[0])
+      std::swap(key.ops[0], key.ops[1]);
 
     const auto ins = representative.emplace(std::move(key), &a);
     if(ins.second)
@@ -401,25 +407,86 @@ bool bv_refinementt::add_lazy_congruence_lemmas()
     if(b.result_value == a.result_value)
       continue;
 
+    // Both a and b are commutative here iff one of them is: the key fixes
+    // tag, type and width. If the values match in order, the existing
+    // straight lemma is violated by this witness; otherwise (sorted keys
+    // equal, so necessarily a.op0 == b.op1 and a.op1 == b.op0) only the
+    // crosswise lemma is. Straight and crosswise lemmas are de-duplicated
+    // separately, so a pair that already got one can still get the other
+    // when a later witness needs it; each emitted lemma is falsified by the
+    // current witness, so the refinement loop makes progress.
+    const bool crosswise = commutative && !(a.op0_value == b.op0_value &&
+                                            a.op1_value == b.op1_value);
     const auto pair = std::minmax(a.id_nr, b.id_nr);
-    if(!lazy_congruence_pairs.insert(pair).second)
+    if(crosswise)
+    {
+      if(!lazy_commutative_pairs.insert(pair).second)
+        continue;
+    }
+    else if(!lazy_congruence_pairs.insert(pair).second)
       continue;
 
     bvt same;
-    for(std::size_t idx = 0; idx < a.no_operands; ++idx)
-      same.push_back(bv_utils.equal(a.operand_bv(idx), b.operand_bv(idx)));
+    if(crosswise)
+    {
+      same.push_back(bv_utils.equal(a.op0_bv, b.op1_bv));
+      same.push_back(bv_utils.equal(a.op1_bv, b.op0_bv));
+    }
+    else
+    {
+      for(std::size_t idx = 0; idx < a.no_operands; ++idx)
+        same.push_back(bv_utils.equal(a.operand_bv(idx), b.operand_bv(idx)));
+    }
     if(!a.rm_bv.empty() && !b.rm_bv.empty())
       same.push_back(bv_utils.equal(a.rm_bv, b.rm_bv));
 
     prop.l_set_to_true(prop.limplies(
       prop.land(same), bv_utils.equal(a.result_bv, b.result_bv)));
-    lazy_congruence_lemmas++;
+    if(crosswise)
+      lazy_commutative_lemmas++;
+    else
+      lazy_congruence_lemmas++;
     added = true;
     log.debug() << "Lazy congruence lemma " << a.id_nr << "/"
                 << ins.first->first.tag << " ~ " << b.id_nr << messaget::eom;
   }
 
   return added;
+}
+
+/// Whether the witness-driven congruence of \p a may treat its first two
+/// operands as an unordered pair (--dyadic-lazy-commutative).
+///
+/// Soundness: integer multiplication and addition are commutative functions
+/// of the operand bit vectors (both operands have the result's type). IEEE-754
+/// multiplication and addition under a fixed valid rounding mode are
+/// commutative, and CBMC's float_utilst encoding is symmetric field by field:
+/// sign is an XOR, exponents are added, significands multiplied/aligned by
+/// commutative circuits (for addition the operands are first ordered by
+/// magnitude), and the NaN/infinity/zero special cases are symmetric
+/// predicates (see bench/experiments/results/share-commutative/README.md in
+/// cbmc_examples; binary16 multiplication is checked exhaustively in X6). The
+/// structural approx_cache already relies on the same fact. Float operations
+/// whose rounding mode value in the witness is not one of the five valid
+/// modes 0..4 are excluded. Minus, division, modulo, shifts and libm
+/// functions are never treated as commutative.
+bool bv_refinementt::is_lazy_commutative(const approximationt &a) const
+{
+  if(!config_.dyadic_lazy_commutative || a.no_operands != 2)
+    return false;
+  if(a.op0_bv.size() != a.op1_bv.size())
+    return false;
+
+  const irep_idt &id = a.expr.id();
+  const irep_idt &type_id = a.expr.type().id();
+  if(id == ID_mult || id == ID_plus)
+    return type_id == ID_signedbv || type_id == ID_unsignedbv;
+  if(id == ID_floatbv_mult || id == ID_floatbv_plus)
+  {
+    return type_id == ID_floatbv && !a.rm_bv.empty() && a.rm_value >= 0 &&
+           a.rm_value <= 4;
+  }
+  return false;
 }
 
 void bv_refinementt::check_UNSAT()
@@ -469,8 +536,13 @@ void bv_refinementt::log_dyadic_statistics() const
                    << ", pure_dyadic=" << pure_dyadic_ops
                    << ", circuit_fallback=" << fallback_ops
                    << ", congruence_hits=" << congruence_hits
-                   << ", lazy_congruence_lemmas=" << lazy_congruence_lemmas
-                   << messaget::eom;
+                   << ", lazy_congruence_lemmas=" << lazy_congruence_lemmas;
+  if(config_.dyadic_lazy_commutative)
+  {
+    log.statistics() << ", lazy_commutative_lemmas="
+                     << lazy_commutative_lemmas;
+  }
+  log.statistics() << messaget::eom;
   if(config_.dyadic_lsb_cells)
   {
     std::size_t lsb_lemmas = 0;
