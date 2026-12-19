@@ -118,6 +118,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
   "(refine-congruence)"                                                        \
+  "(refine-no-underapprox)"                                                    \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -145,6 +146,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
   " {y--refine-congruence} \t with refinement: share and lazily equate "      \
   "approximations of the same operation on equal operands\n"                  \
+  " {y--refine-no-underapprox} \t with refinement: no initial "               \
+  "under-approximation (experiment)\n"                                         \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

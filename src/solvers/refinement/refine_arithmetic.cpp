@@ -466,6 +466,9 @@ void bv_refinementt::initialize(approximationt &a)
 {
   a.over_state=a.under_state=0;
 
+  if(!config_.refine_underapprox)
+    return;
+
   a.under_assumptions.reserve(a.op0_bv.size()+a.op1_bv.size());
 
   // initially, we force the operands to be all zero

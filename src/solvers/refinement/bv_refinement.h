@@ -37,6 +37,9 @@ private:
     /// operator: approximations with identical operand literals share one
     /// result, and equal operand values imply equal results (added lazily)
     bool refine_congruence = false;
+    /// Experiment only: start each approximation without the operands-zero
+    /// under-approximation (as the dyadic fork does by default)
+    bool refine_underapprox = true;
   };
 public:
   struct infot:public configt

@@ -430,6 +430,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
   info.refine_arrays = options.get_bool_option("refine-arrays");
   info.refine_arithmetic = options.get_bool_option("refine-arithmetic");
   info.refine_congruence = options.get_bool_option("refine-congruence");
+  info.refine_underapprox = !options.get_bool_option("refine-no-underapprox");
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -798,6 +799,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("refine-congruence"))
     options.set_option("refine-congruence", true);
+
+  if(cmdline.isset("refine-no-underapprox"))
+    options.set_option("refine-no-underapprox", true);
 
   if(cmdline.isset("refine"))
   {
