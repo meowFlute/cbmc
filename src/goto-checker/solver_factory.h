@@ -134,6 +134,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(no-dyadic-linear)"                                                         \
   "(no-dyadic-lazy-congruence)"                                                \
   "(no-dyadic-lazy-commutative)"                                               \
+  "(dyadic-lsb-cells)"                                                         \
   "(polynorm)"                                                                 \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
@@ -195,6 +196,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "consistency lemmas in dyadic refinement (ablation)\n"                       \
   " {y--no-dyadic-lazy-commutative} \t do not let the witness-driven "         \
   "congruence lemmas relate commuted operands of * and + (ablation)\n"         \
+  " {y--dyadic-lsb-cells} \t refine integer multiplications with exact "       \
+  "low-bit slices when a witness disagrees in its low bits (experimental)\n"   \
   " {y--polynorm} \t share circuits of integer terms with equal polynomial "   \
   "normal form over Z_2^w (experimental)\n"                                    \
   " {y--max-node-refinement} \t "                                              \

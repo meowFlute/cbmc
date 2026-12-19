@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+parity_product.c
+--refine-dyadic --dyadic-lsb-cells --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^Dyadic LSB cells: lsb lemmas \d+, max k \d+
+--
+^warning: ignoring
