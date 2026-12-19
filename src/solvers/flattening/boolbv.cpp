@@ -14,6 +14,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <util/byte_operators.h>
 #include <util/config.h>
 #include <util/floatbv_expr.h>
+#include <util/ieee_float.h>
 #include <util/magic.h>
 #include <util/mathematical_expr.h>
 #include <util/mp_arith.h>
@@ -26,6 +27,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #include "literal_vector_expr.h"
 
 #include <algorithm>
+#include <sstream>
 
 endianness_mapt boolbvt::endianness_map(const typet &type) const
 {
@@ -57,7 +59,10 @@ const bvt &boolbvt::convert_bv(
   // Iterators into hash_maps do not remain valid when inserting
   // more elements recursively. C++11 §23.2.5/13
   // However, the _reference_ to the entry does!
-  cache_entry = convert_bitvector(expr);
+  if(share_float_ops && is_shareable_op(expr))
+    cache_entry = convert_shared_op(expr);
+  else
+    cache_entry = convert_bitvector(expr);
 
   INVARIANT_WITH_DIAGNOSTICS(
     !expected_width || cache_entry.size() == *expected_width,
@@ -79,6 +84,129 @@ const bvt &boolbvt::convert_bv(
   }
 
   return cache_entry;
+}
+
+static bool is_shareable_type(const typet &type)
+{
+  return type.id() == ID_signedbv || type.id() == ID_unsignedbv ||
+         type.id() == ID_bv || type.id() == ID_floatbv;
+}
+
+static bool is_integer_type(const typet &type)
+{
+  return type.id() == ID_signedbv || type.id() == ID_unsignedbv ||
+         type.id() == ID_bv;
+}
+
+/// The float circuits return a fresh, unconstrained bit for a rounding-mode
+/// value outside 0..4, so they are functions of their inputs only when the
+/// rounding mode is a valid constant.
+static bool is_valid_constant_rounding_mode(const bvt &bv)
+{
+  for(std::size_t i = 0; i < bv.size(); ++i)
+  {
+    if(!bv[i].is_constant())
+      return false;
+    if(i >= 3 && bv[i].is_true())
+      return false;
+  }
+  const unsigned value = (bv.size() > 0 && bv[0].is_true() ? 1u : 0u) |
+                         (bv.size() > 1 && bv[1].is_true() ? 2u : 0u) |
+                         (bv.size() > 2 && bv[2].is_true() ? 4u : 0u);
+  return value <= ieee_floatt::ROUND_TO_AWAY;
+}
+
+/// Operations whose circuit depends only on the operation, the result type,
+/// the operand types and the operand literals, and is a function of the
+/// operand literals.
+bool boolbvt::is_shareable_op(const exprt &expr)
+{
+  const irep_idt &id = expr.id();
+  const typet &type = expr.type();
+
+  if(!is_shareable_type(type))
+    return false;
+  for(const auto &op : expr.operands())
+    if(!is_shareable_type(op.type()))
+      return false;
+
+  if(
+    id == ID_floatbv_plus || id == ID_floatbv_minus || id == ID_floatbv_mult ||
+    id == ID_floatbv_div)
+  {
+    return expr.operands().size() == 3 &&
+           is_valid_constant_rounding_mode(convert_bv(expr.operands()[2]));
+  }
+  if(id == ID_floatbv_typecast || id == ID_floatbv_round_to_integral)
+  {
+    return expr.operands().size() == 2 &&
+           is_valid_constant_rounding_mode(convert_bv(expr.operands()[1]));
+  }
+  if(id == ID_typecast)
+    return expr.operands().size() == 1;
+
+  if(!is_integer_type(type))
+    return false;
+  if(
+    id == ID_plus || id == ID_minus || id == ID_mult || id == ID_unary_minus ||
+    id == ID_shl || id == ID_ashr || id == ID_lshr)
+  {
+    return true;
+  }
+  if(id == ID_div || id == ID_mod)
+  {
+    // The integer divider leaves quotient and remainder unconstrained when
+    // the divisor is zero; share only if a divisor bit is constant true.
+    if(expr.operands().size() != 2)
+      return false;
+    for(const auto &l : convert_bv(expr.operands()[1]))
+      if(l.is_true())
+        return true;
+    return false;
+  }
+  return false;
+}
+
+bvt boolbvt::convert_shared_op(const exprt &expr)
+{
+  shared_op_keyt key{expr.id(), expr.type(), {}, {}};
+  for(const auto &op : expr.operands())
+  {
+    std::get<2>(key).push_back(op.type());
+    std::get<3>(key).push_back(convert_bv(op));
+  }
+
+  auto &stats = shared_op_stats[expr.id()];
+  const auto hit = shared_op_cache.find(key);
+  if(hit != shared_op_cache.end())
+  {
+    ++stats.first;
+    return hit->second;
+  }
+
+  bvt result = convert_bitvector(expr);
+  ++stats.second;
+  shared_op_cache.emplace(std::move(key), result);
+  return result;
+}
+
+void boolbvt::report_shared_ops()
+{
+  std::size_t hits = 0, total = 0;
+  std::ostringstream detail;
+  for(const auto &entry : shared_op_stats)
+  {
+    hits += entry.second.first;
+    total += entry.second.first + entry.second.second;
+    if(entry.second.first != 0)
+    {
+      detail << ' ' << entry.first << ' ' << entry.second.first << '/'
+             << entry.second.first + entry.second.second;
+    }
+  }
+  log.statistics() << "operations shared: " << hits << " of " << total
+                   << " (shared/total:" << detail.str() << ")"
+                   << messaget::eom;
 }
 
 exprt boolbvt::handle(const exprt &expr)

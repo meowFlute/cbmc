@@ -119,35 +119,18 @@ bvt boolbvt::convert_floatbv_op(const ieee_float_op_exprt &expr)
 
   if(expr.type().id() == ID_floatbv)
   {
-    std::tuple<irep_idt, typet, bvt, bvt, bvt> key;
-    if(share_float_ops)
-    {
-      key = {expr.id(), expr.type(), lhs_as_bv, rhs_as_bv, rounding_mode_as_bv};
-      const auto hit = float_op_cache.find(key);
-      if(hit != float_op_cache.end())
-      {
-        ++float_op_cache_hits;
-        return hit->second;
-      }
-    }
-
     float_utils.spec=ieee_float_spect(to_floatbv_type(expr.type()));
 
-    bvt result;
     if(expr.id()==ID_floatbv_plus)
-      result = float_utils.add_sub(lhs_as_bv, rhs_as_bv, false);
+      return float_utils.add_sub(lhs_as_bv, rhs_as_bv, false);
     else if(expr.id()==ID_floatbv_minus)
-      result = float_utils.add_sub(lhs_as_bv, rhs_as_bv, true);
+      return float_utils.add_sub(lhs_as_bv, rhs_as_bv, true);
     else if(expr.id()==ID_floatbv_mult)
-      result = float_utils.mul(lhs_as_bv, rhs_as_bv);
+      return float_utils.mul(lhs_as_bv, rhs_as_bv);
     else if(expr.id()==ID_floatbv_div)
-      result = float_utils.div(lhs_as_bv, rhs_as_bv);
+      return float_utils.div(lhs_as_bv, rhs_as_bv);
     else
       UNREACHABLE;
-
-    if(share_float_ops)
-      float_op_cache.emplace(std::move(key), result);
-    return result;
   }
   else if(expr.type().id() == ID_complex)
   {
