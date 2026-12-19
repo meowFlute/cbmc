@@ -366,6 +366,8 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_default()
   else if(options.get_option("arrays-uf") == "always")
     bv_pointers->unbounded_array = bv_pointerst::unbounded_arrayt::U_ALL;
 
+  bv_pointers->share_float_ops = options.get_bool_option("share-float-ops");
+
   set_decision_procedure_time_limit(*bv_pointers);
 
   std::unique_ptr<boolbvt> boolbv = std::move(bv_pointers);
@@ -385,6 +387,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_dimacs()
   {
     std::unique_ptr<boolbvt> bv_dimacs =
       std::make_unique<bv_dimacst>(ns, *prop, message_handler, std::cout);
+    bv_dimacs->share_float_ops = options.get_bool_option("share-float-ops");
 
     return std::make_unique<solvert>(std::move(bv_dimacs), std::move(prop));
   }
@@ -393,6 +396,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_dimacs()
 
   std::unique_ptr<boolbvt> bv_dimacs =
     std::make_unique<bv_dimacst>(ns, *prop, message_handler, *outfile);
+  bv_dimacs->share_float_ops = options.get_bool_option("share-float-ops");
 
   return std::make_unique<solvert>(
     std::move(bv_dimacs), std::move(prop), std::move(outfile));
@@ -807,6 +811,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("refine-one-shot-simplifier"))
     options.set_option("refine-one-shot-simplifier", true);
+
+  if(cmdline.isset("share-float-ops"))
+    options.set_option("share-float-ops", true);
 
   if(cmdline.isset("refine"))
   {

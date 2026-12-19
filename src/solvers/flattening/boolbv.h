@@ -14,6 +14,9 @@ Author: Daniel Kroening, kroening@kroening.com
 // convert expression to boolean formula
 //
 
+#include <map>
+#include <tuple>
+
 #include <util/endianness_map.h>
 #include <util/expr.h>
 #include <util/mp_arith.h>
@@ -86,10 +89,22 @@ public:
     finish_eager_conversion_quantifiers();
     functions.finish_eager_conversion();
     SUB::finish_eager_conversion();
+    if(share_float_ops)
+      log.statistics() << "float operations shared: " << float_op_cache_hits
+                       << " of " << float_op_cache_hits + float_op_cache.size()
+                       << messaget::eom;
   }
 
   enum class unbounded_arrayt { U_NONE, U_ALL, U_AUTO };
   unbounded_arrayt unbounded_array;
+
+  /// Experiment (--share-float-ops): reuse the circuit of a floating-point
+  /// operation whose operands and rounding mode are the same literals as
+  /// those of one already converted. The circuit is a function of its input
+  /// literals, so this is sound; it recovers sharing that the
+  /// expression-keyed bv_cache misses when equal values reach an operation
+  /// through different SSA symbols.
+  bool share_float_ops = false;
 
   mp_integer get_value(const bvt &bv)
   {
@@ -137,6 +152,10 @@ protected:
 
   typedef std::unordered_map<const exprt, bvt, irep_hash> bv_cachet;
   bv_cachet bv_cache;
+
+  // see share_float_ops: (operation, type, lhs, rhs, rounding mode) -> result
+  std::map<std::tuple<irep_idt, typet, bvt, bvt, bvt>, bvt> float_op_cache;
+  std::size_t float_op_cache_hits = 0;
 
   bool type_conversion(
     const typet &src_type, const bvt &src,

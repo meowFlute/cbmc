@@ -120,6 +120,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-congruence)"                                                        \
   "(refine-no-underapprox)"                                                    \
   "(refine-one-shot-simplifier)"                                               \
+  "(share-float-ops)"                                                          \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -151,6 +152,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "under-approximation (experiment)\n"                                         \
   " {y--refine-one-shot-simplifier} \t with refinement: run the SAT "          \
   "preprocessor only once (experiment)\n"                                      \
+  " {y--share-float-ops} \t eager solver: reuse float operation circuits "     \
+  "with identical operand literals (experiment)\n"                            \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \
