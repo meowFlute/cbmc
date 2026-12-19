@@ -1,0 +1,16 @@
+CORE broken-smt-backend no-new-smt
+main.c
+--smt2 --fpa --no-simplify --outfile -
+^\(set-logic ALL\)$
+bvfromfloat\.1\)
+^EXIT=0$
+^SIGNAL=0$
+--
+concat \|[^|]*\.\.i\| \|[^|]*\.\.f\|
+--
+Without datatypes (as with Bitwuzla or MathSAT), a struct is a flat
+bit-vector. With the FPA theory, a float member is a FloatingPoint term,
+which cannot be an operand of concat: such solvers rejected the formula as
+ill-typed. The members have to be flattened to bit-vectors first (the
+negative pattern matches a concat with a FloatingPoint operand).
+broken-smt-backend: the test inspects the generic output only.
