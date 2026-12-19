@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+ssa_binomial_mutant.c
+--polynorm --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+^polynorm: terms \d+
+--
+^warning: ignoring

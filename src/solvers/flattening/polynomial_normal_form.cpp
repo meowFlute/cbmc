@@ -535,9 +535,64 @@ polynomial_normal_formt::ring_polynomial(const exprt &expr, bool &cut_by_cap)
   return {};
 }
 
+void polynomial_normal_formt::record_definition(
+  const exprt &lhs,
+  const exprt &rhs)
+{
+  if(
+    lhs.id() == ID_symbol && lhs.type() == rhs.type() &&
+    is_supported_type(lhs.type()))
+  {
+    definitions.emplace(to_symbol_expr(lhs).identifier(), rhs);
+  }
+}
+
+exprt polynomial_normal_formt::resolve_definitions(exprt expr) const
+{
+  // bounded, in case of a (non-SSA) cycle
+  for(std::size_t i = 0; i < 1000 && expr.id() == ID_symbol; ++i)
+  {
+    const auto def = definitions.find(to_symbol_expr(expr).identifier());
+    if(def == definitions.end() || def->second.type() != expr.type())
+      break;
+    expr = def->second;
+  }
+  return expr;
+}
+
 polynomial_normal_formt::term_idt
 polynomial_normal_formt::normalize_rec(const exprt &expr)
 {
+  if(expr.id() == ID_symbol)
+  {
+    // A symbol with a recorded definition has the definition's normal form
+    // (it equals it in every model). A symbol met again while its own
+    // definition is being normalized (impossible in SSA) stays an atom.
+    const irep_idt &identifier = to_symbol_expr(expr).identifier();
+    const auto def = definitions.find(identifier);
+    if(
+      def != definitions.end() && def->second.type() == expr.type() &&
+      resolving.insert(identifier).second)
+    {
+      const exprt rhs = def->second;
+      const term_idt result = normalize(rhs);
+      resolving.erase(identifier);
+      ++definitions_used;
+      return result;
+    }
+  }
+
+  if(
+    expr.id() == ID_if && expr.operands().size() == 3 &&
+    expr.operands()[1].type() == expr.type() &&
+    expr.operands()[2].type() == expr.type())
+  {
+    // c ? t : e with t and e of equal normal form is that normal form
+    const term_idt t = normalize(expr.operands()[1]);
+    if(normalize(expr.operands()[2]) == t)
+      return t;
+  }
+
   if(is_ring_type(expr.type()))
   {
     bool cut_by_cap = false;
@@ -603,21 +658,29 @@ const bvt *polynorm_sharingt::lookup(const exprt &expr)
     return nullptr;
 
   ++hits;
-  // K: hits whose expression differs from the cached representative even
-  // after sorting the operands of a top-level commutative operator as patch
-  // v6 does (integer +/*, floatbv_plus/floatbv_mult with a valid constant
-  // rounding mode). bv_cache would not find these (it found nothing, or we
-  // would not be here), and neither would v6's operand sorting when keyed
-  // structurally. (v6 keyed on operand literals, so it could also match
-  // structurally different operands that already share literals; K is
-  // therefore an upper bound on the hits v6 would miss.)
-  if(
-    polynomial_normal_formt::v6_normalized(expr) !=
-    polynomial_normal_formt::v6_normalized(it->second.representative))
+  // K: hits whose v6 key differs from the cached representative's. The v6
+  // key of an expression is the expression with each operand replaced by
+  // resolve_definitions(operand) (follow SSA symbols to their definitions:
+  // boolbvt binds a defined symbol to its definition's literals, so v6's
+  // literal-keyed cache sees through them), and then the operands of a
+  // top-level commutative operator sorted as patch v6 does (integer +/*,
+  // floatbv_plus/floatbv_mult with a valid constant rounding mode). Neither
+  // bv_cache nor v6's operand sorting would find these hits. (Approximation:
+  // operands that share literals only because of earlier --polynorm hits
+  // count as different, as they would for v6.)
+  if(v6_key(expr) != v6_key(it->second.representative))
   {
     ++hits_structurally_distinct;
   }
   return &it->second.bv;
+}
+
+exprt polynorm_sharingt::v6_key(const exprt &expr) const
+{
+  exprt key = expr;
+  for(auto &op : key.operands())
+    op = normal_form.resolve_definitions(op);
+  return polynomial_normal_formt::v6_normalized(key);
 }
 
 void polynorm_sharingt::store(const exprt &expr, const bvt &bv)
@@ -631,5 +694,6 @@ void polynorm_sharingt::print_statistics(messaget &log) const
   log.status() << "polynorm: terms " << terms_seen << ", cache hits " << hits
                << " (structurally distinct " << hits_structurally_distinct
                << "), atoms " << normal_form.number_of_atoms() << ", capped "
-               << normal_form.number_of_capped() << messaget::eom;
+               << normal_form.number_of_capped() << ", defs "
+               << normal_form.number_of_definitions_used() << messaget::eom;
 }

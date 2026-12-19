@@ -37,6 +37,9 @@ public:
 
   std::mt19937_64 rng;
 
+  /// Defined (SSA-style) symbols that leaves may also use.
+  std::vector<symbol_exprt> defined;
+
   std::uint64_t below(std::uint64_t n)
   {
     return std::uniform_int_distribution<std::uint64_t>(0, n - 1)(rng);
@@ -70,6 +73,12 @@ public:
   {
     if(below(4) == 0)
       return constant(type);
+    if(!defined.empty() && below(2) == 0)
+    {
+      const symbol_exprt &d = defined[below(defined.size())];
+      if(d.type() == type)
+        return d;
+    }
     return symbol(below(3), type);
   }
 
@@ -472,4 +481,133 @@ TEST_CASE(
   REQUIRE(
     polynomial_normal_formt::v6_normalized(mult_exprt(a, plus_exprt(b, c))) !=
     polynomial_normal_formt::v6_normalized(mult_exprt(a, plus_exprt(c, b))));
+}
+
+TEST_CASE(
+  "polynomial normal form: SSA definitions",
+  "[core][solvers][flattening][polynorm]")
+{
+  symbol_tablet symbol_table;
+  const namespacet ns(symbol_table);
+  random_exprt gen(2718);
+
+  std::size_t nontrivial_groups = 0;
+  std::size_t definitions_used = 0;
+  for(std::size_t width : {8, 16, 32, 64})
+  {
+    for(std::size_t round = 0; round < 5; ++round)
+    {
+      polynomial_normal_formt nf;
+      const typet type = random_exprt::int_type(width, round % 2 == 1);
+      gen.defined.clear();
+
+      // a chain d0 = e0(x, y, z); d1 = e1(d0, x, y, z); ...
+      std::vector<std::pair<symbol_exprt, exprt>> chain;
+      for(std::size_t i = 0; i < 4; ++i)
+      {
+        const symbol_exprt d("d" + std::to_string(i), type);
+        exprt rhs = gen.gen(type, 3);
+        nf.record_definition(d, rhs);
+        chain.emplace_back(d, rhs);
+        gen.defined.push_back(d);
+      }
+
+      auto full_assignment = [&]()
+      {
+        replace_symbolt assignment = gen.assignment();
+        for(const auto &def : chain)
+          assignment.insert(def.first, evaluate(def.second, assignment, ns));
+        return assignment;
+      };
+
+      // differential: the normal form agrees with the expression under the
+      // definitions
+      std::map<polynomial_normal_formt::term_idt, std::vector<exprt>> groups;
+      for(std::size_t i = 0; i < 300; ++i)
+      {
+        const exprt e = gen.gen(type, i < 20 ? 4 : 2);
+        const auto id = nf.normalize(e);
+        auto &group = groups[id];
+        if(std::find(group.begin(), group.end(), e) == group.end())
+          group.push_back(e);
+        if(i >= 20)
+          continue;
+        const exprt normal = nf.to_expr(id);
+        for(std::size_t j = 0; j < 50; ++j)
+        {
+          const replace_symbolt assignment = full_assignment();
+          const exprt v1 = evaluate(e, assignment, ns);
+          const exprt v2 = evaluate(normal, assignment, ns);
+          if(v1 != v2)
+          {
+            INFO("expr: " << e.pretty());
+            INFO("normal form: " << normal.pretty());
+            REQUIRE(v1 == v2);
+          }
+        }
+      }
+
+      // key soundness: equal keys agree under the definitions
+      for(const auto &group : groups)
+      {
+        if(group.second.size() < 2)
+          continue;
+        ++nontrivial_groups;
+        for(std::size_t j = 0; j < 5; ++j)
+        {
+          const replace_symbolt assignment = full_assignment();
+          const exprt v0 = evaluate(group.second.front(), assignment, ns);
+          for(const exprt &other : group.second)
+          {
+            const exprt v = evaluate(other, assignment, ns);
+            if(v != v0)
+            {
+              INFO("a: " << group.second.front().pretty());
+              INFO("b: " << other.pretty());
+              REQUIRE(v == v0);
+            }
+          }
+        }
+      }
+      definitions_used += nf.number_of_definitions_used();
+    }
+  }
+  REQUIRE(definitions_used > 20);
+  REQUIRE(nontrivial_groups > 50);
+}
+
+TEST_CASE(
+  "polynomial normal form: definitions are seen through",
+  "[core][solvers][flattening][polynorm]")
+{
+  polynomial_normal_formt nf;
+  const unsignedbv_typet u16(16);
+  const symbol_exprt a("a", u16), b("b", u16), s("s", u16), l("l", u16);
+  nf.record_definition(s, plus_exprt(a, b));
+  nf.record_definition(l, mult_exprt(s, s));
+  const exprt r = multi_ary_exprt(
+    ID_plus,
+    {mult_exprt(a, a),
+     mult_exprt(from_integer(2, u16), mult_exprt(a, b)),
+     mult_exprt(b, b)},
+    u16);
+  REQUIRE(nf.normalize(l) == nf.normalize(r));
+  REQUIRE(nf.number_of_definitions_used() == 2);
+  // the mutant differs
+  REQUIRE(nf.normalize(plus_exprt(l, from_integer(1, u16))) != nf.normalize(r));
+  // a symbol normalized before its definition keeps its atom key (sound)
+  const symbol_exprt t("t", u16);
+  const auto before = nf.normalize(t);
+  nf.record_definition(t, plus_exprt(a, b));
+  REQUIRE(nf.normalize(t) == before);
+  REQUIRE(nf.normalize(t) != nf.normalize(plus_exprt(a, b)));
+  // a (non-SSA) cycle terminates and is an atom
+  const symbol_exprt c1("c1", u16), c2("c2", u16);
+  nf.record_definition(c1, plus_exprt(c2, a));
+  nf.record_definition(c2, plus_exprt(c1, a));
+  nf.normalize(c1);
+  // definitions of a different type are ignored
+  const symbol_exprt w("w", unsignedbv_typet(32));
+  nf.record_definition(w, plus_exprt(a, b));
+  REQUIRE(nf.term_type(nf.normalize(w)) == unsignedbv_typet(32));
 }
