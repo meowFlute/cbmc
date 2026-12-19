@@ -539,6 +539,10 @@ bool boolbvt::boolbv_set_equality_to_true(const equal_exprt &expr)
 
     map.set_literals(identifier, type, bv1);
 
+    // an unconditional top-level definition: the symbol is the RHS value
+    if(polynorm)
+      polynorm->normal_form.record_definition(expr.lhs(), expr.rhs());
+
     if(freeze_all)
       set_frozen(bv1);
 

@@ -28,6 +28,7 @@ Author: Diffblue Ltd.
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -61,6 +62,23 @@ public:
   /// Normalize \p expr (of supported type). Memoized per expression, so the
   /// cost is linear in the size of the expression DAG.
   term_idt normalize(const exprt &expr);
+
+  /// Record that the symbol \p lhs equals \p rhs in every model (an
+  /// unconditional top-level equality, as bound by
+  /// boolbvt::boolbv_set_equality_to_true). Normalizing the symbol later
+  /// yields the normal form of \p rhs. The first definition of an
+  /// identifier wins. A symbol that was normalized (as an atom) before its
+  /// definition was recorded keeps that key: incomplete, but sound.
+  void record_definition(const exprt &lhs, const exprt &rhs);
+
+  /// Follow recorded definitions while \p expr is a defined symbol.
+  exprt resolve_definitions(exprt expr) const;
+
+  /// Number of symbols whose normal form was taken from their definition.
+  std::size_t number_of_definitions_used() const
+  {
+    return definitions_used;
+  }
 
   /// Rebuild an expression equivalent to the normal form of a term
   /// (used by the unit tests).
@@ -109,6 +127,12 @@ private:
 
   std::unordered_map<exprt, term_idt, irep_hash> memo;
 
+  // symbol identifier -> defining expression (see record_definition)
+  std::unordered_map<irep_idt, exprt> definitions;
+  // identifiers whose definition is being normalized (cycle guard)
+  std::unordered_set<irep_idt> resolving;
+  std::size_t definitions_used = 0;
+
   // types are interned so that terms can be keyed by (type id, polynomial)
   std::vector<typet> types;
   std::unordered_map<typet, std::size_t, irep_hash> type_index;
@@ -147,9 +171,13 @@ class polynorm_sharingt
 public:
   /// True for the expressions the hook handles (signedbv, unsignedbv and
   /// floatbv terms).
+  /// Symbols are excluded: their literals come from boolbvt's map (which
+  /// already binds a defined SSA symbol to its definition's literals), so a
+  /// "hit" on a symbol would only re-find its own definition.
   static bool applies(const exprt &expr)
   {
-    return polynomial_normal_formt::is_supported_type(expr.type());
+    return expr.id() != ID_symbol &&
+           polynomial_normal_formt::is_supported_type(expr.type());
   }
 
   /// Returns the literals of an already converted term with the same normal
@@ -161,7 +189,7 @@ public:
   void store(const exprt &expr, const bvt &bv);
 
   /// `polynorm: terms N, cache hits H (structurally distinct K), atoms A,
-  /// capped C`; see the definition of the counters in the .cpp.
+  /// capped C, defs D`; see the definition of the counters in the .cpp.
   void print_statistics(messaget &log) const;
 
   polynomial_normal_formt normal_form;
@@ -173,6 +201,8 @@ private:
     exprt representative;
   };
   std::unordered_map<polynomial_normal_formt::term_idt, entryt> cache;
+
+  exprt v6_key(const exprt &) const;
 
   std::size_t terms_seen = 0;
   std::size_t hits = 0;

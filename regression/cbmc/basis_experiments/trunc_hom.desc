@@ -1,4 +1,4 @@
-CORE
+CORE broken-smt-backend no-new-smt
 trunc_hom.c
 --polynorm --no-standard-checks --verbosity 8
 ^EXIT=0$

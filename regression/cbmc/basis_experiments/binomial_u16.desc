@@ -1,4 +1,4 @@
-CORE
+CORE broken-smt-backend no-new-smt
 binomial_u16.c
 --polynorm --no-standard-checks --verbosity 8
 ^EXIT=0$

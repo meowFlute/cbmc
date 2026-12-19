@@ -1,4 +1,4 @@
-CORE
+CORE broken-smt-backend no-new-smt
 mul_comm_64.c
 --polynorm --refine-dyadic --no-standard-checks --verbosity 8
 ^EXIT=0$
