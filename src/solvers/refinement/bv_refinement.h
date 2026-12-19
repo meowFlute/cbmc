@@ -55,6 +55,10 @@ private:
     bool dyadic_congruence = true;
     /// Enable 1st-order shift-and-add linear (M=2) wavelet bounds (ablation flag)
     bool dyadic_linear = true;
+    /// Enable lazy (witness-driven) functional-consistency lemmas between
+    /// approximations whose operand literals differ but whose operand values
+    /// coincide in a SAT witness (ablation flag)
+    bool dyadic_lazy_congruence = true;
   };
 
 public:
@@ -174,6 +178,7 @@ private:
   void arrays_overapproximated();
   void freeze_lazy_constraints();
   void log_dyadic_statistics() const;
+  bool add_lazy_congruence_lemmas();
   bool is_witness_covered(const approximationt &a) const;
   void rebuild_topo_order();
   void record_bv_dep_group(const bvt &bv, std::size_t group_id);
@@ -213,6 +218,8 @@ private:
   std::list<approximationt> approximations;
   std::map<approx_cache_keyt, approx_cache_entryt> approx_cache;
   std::size_t congruence_hits = 0;
+  std::set<std::pair<std::size_t, std::size_t>> lazy_congruence_pairs;
+  std::size_t lazy_congruence_lemmas = 0;
   std::unordered_map<unsigned, std::size_t> var_to_dep_group;
   std::vector<std::vector<std::size_t>> dep_groups;
   std::vector<std::size_t> singleton_dep_group;

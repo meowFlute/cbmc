@@ -11,7 +11,14 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <util/bitvector_types.h>
 #include <util/bv_arithmetic.h>
 #include <util/ieee_float.h>
+#include <util/mathematical_expr.h>
+#include <util/ssa_expr.h>
+#include <util/std_expr.h>
 #include <util/xml.h>
+
+#include <algorithm>
+#include <map>
+#include <utility>
 
 bv_refinementt::bv_refinementt(const infot &info)
   : bv_pointerst(*info.ns, *info.prop, *info.message_handler),
@@ -273,6 +280,17 @@ void bv_refinementt::check_SAT()
     return;
   }
 
+  // Witness-driven functional consistency: on equivalence (miter) problems
+  // it removes the spurious divergence between two copies of the same
+  // operation whose operands are equal but sit on different literals (e.g.
+  // behind two independently encoded muxes), which the structural
+  // approx_cache cannot see. It runs alongside the dyadic refinement below,
+  // not instead of it: a witness can make unrelated operations coincide on
+  // their operands, and those (valid but useless) lemmas must not starve the
+  // splits that make real progress.
+  const bool lazy_progress =
+    config_.dyadic_lazy_congruence && add_lazy_congruence_lemmas();
+
   if(topo_order.size() != approximations.size())
     rebuild_topo_order();
 
@@ -316,6 +334,92 @@ void bv_refinementt::check_SAT()
     for(approximationt *a : topo_order)
       check_SAT(*a);
   }
+
+  progress = progress || lazy_progress;
+}
+
+bool bv_refinementt::add_lazy_congruence_lemmas()
+{
+  // Every approximated operator is a deterministic function of its operand
+  // bits (and rounding mode): IEEE-754 arithmetic as encoded by float_utilst,
+  // integer mult/div/mod, and the <math.h> functions of a fixed libm. So if
+  // two approximations of the same operator see equal operands, their results
+  // must be equal. The structural approx_cache enforces this when the operand
+  // literals are identical; here we enforce it lazily, by value, for pairs
+  // that a SAT witness shows disagreeing:
+  //   (ops_a == ops_b && rm_a == rm_b) => res_a == res_b
+  struct keyt
+  {
+    irep_idt tag;
+    irep_idt type_id;
+    std::size_t width = 0;
+    mp_integer rm;
+    std::vector<mp_integer> ops;
+
+    bool operator<(const keyt &other) const
+    {
+      if(tag != other.tag)
+        return tag < other.tag;
+      if(type_id != other.type_id)
+        return type_id < other.type_id;
+      if(width != other.width)
+        return width < other.width;
+      if(rm != other.rm)
+        return rm < other.rm;
+      return ops < other.ops;
+    }
+  };
+
+  std::map<keyt, approximationt *> representative;
+  bool added = false;
+
+  for(approximationt &a : approximations)
+  {
+    keyt key;
+    if(a.expr.id() == ID_function_application)
+    {
+      const exprt &fn = to_function_application_expr(a.expr).function();
+      key.tag = is_ssa_expr(fn) ? to_ssa_expr(fn).get_original_name()
+                                : to_symbol_expr(fn).get_identifier();
+    }
+    else
+      key.tag = a.expr.id();
+    key.type_id = a.expr.type().id();
+    key.width = a.result_bv.size();
+    key.rm = a.rm_bv.empty() ? mp_integer(0) : a.rm_value;
+    key.ops.push_back(a.op0_value);
+    if(a.no_operands >= 2)
+      key.ops.push_back(a.op1_value);
+    if(a.no_operands >= 3)
+      key.ops.push_back(a.op2_value);
+
+    const auto ins = representative.emplace(std::move(key), &a);
+    if(ins.second)
+      continue;
+
+    approximationt &b = *ins.first->second;
+    if(b.result_value == a.result_value)
+      continue;
+
+    const auto pair = std::minmax(a.id_nr, b.id_nr);
+    if(!lazy_congruence_pairs.insert(pair).second)
+      continue;
+
+    bvt same;
+    for(std::size_t idx = 0; idx < a.no_operands; ++idx)
+      same.push_back(bv_utils.equal(a.operand_bv(idx), b.operand_bv(idx)));
+    if(!a.rm_bv.empty() && !b.rm_bv.empty())
+      same.push_back(bv_utils.equal(a.rm_bv, b.rm_bv));
+
+    prop.l_set_to_true(prop.limplies(
+      prop.land(same), bv_utils.equal(a.result_bv, b.result_bv)));
+    lazy_congruence_lemmas++;
+    added = true;
+    log.debug() << "Lazy congruence lemma " << a.id_nr << "/"
+                << ins.first->first.tag << " ~ " << b.id_nr << messaget::eom;
+  }
+
+  return added;
 }
 
 void bv_refinementt::check_UNSAT()
@@ -364,5 +468,7 @@ void bv_refinementt::log_dyadic_statistics() const
                    << ", max_depth=" << max_depth
                    << ", pure_dyadic=" << pure_dyadic_ops
                    << ", circuit_fallback=" << fallback_ops
-                   << ", congruence_hits=" << congruence_hits << messaget::eom;
+                   << ", congruence_hits=" << congruence_hits
+                   << ", lazy_congruence_lemmas=" << lazy_congruence_lemmas
+                   << messaget::eom;
 }

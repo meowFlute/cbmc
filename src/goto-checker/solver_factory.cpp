@@ -455,6 +455,8 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
     info.dyadic_congruence = false;
   if(options.get_bool_option("no-dyadic-linear"))
     info.dyadic_linear = false;
+  if(options.get_bool_option("no-dyadic-lazy-congruence"))
+    info.dyadic_lazy_congruence = false;
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -507,6 +509,8 @@ solver_factoryt::get_string_refinement()
     info.dyadic_congruence = false;
   if(options.get_bool_option("no-dyadic-linear"))
     info.dyadic_linear = false;
+  if(options.get_bool_option("no-dyadic-lazy-congruence"))
+    info.dyadic_lazy_congruence = false;
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -885,6 +889,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("no-dyadic-linear"))
     options.set_option("no-dyadic-linear", true);
+
+  if(cmdline.isset("no-dyadic-lazy-congruence"))
+    options.set_option("no-dyadic-lazy-congruence", true);
 
   if(cmdline.isset("refine"))
   {
