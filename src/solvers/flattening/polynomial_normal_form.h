@@ -21,6 +21,7 @@ Author: Diffblue Ltd.
 #define CPROVER_SOLVERS_FLATTENING_POLYNOMIAL_NORMAL_FORM_H
 
 #include <util/expr.h>
+#include <util/mp_arith.h>
 
 #include <solvers/prop/literal.h>
 
@@ -120,10 +121,61 @@ public:
   /// introduce fresh, unconstrained bits for other rounding-mode values.
   static bool is_valid_constant_rounding_mode(const exprt &rounding_mode);
 
+  /// `--polynorm-shifts`: normalize right shifts by constants with the
+  /// quotient/remainder rule (see shift_polynomial in the .cpp). Must be
+  /// called before the first normalize.
+  void enable_shifts()
+  {
+    shifts = true;
+  }
+
+  bool shifts_enabled() const
+  {
+    return shifts;
+  }
+
+  /// Counters of the --polynorm-shifts rule
+  struct shift_statisticst
+  {
+    /// ashr/lshr by a constant 1 <= s < w considered
+    std::size_t seen = 0;
+    /// rewritten as P + k (floor of the remainder is constant)
+    std::size_t floor_constant = 0;
+    /// rewritten as P + k0 + (k1 - k0) * M with a 0/1-valued M
+    std::size_t floor_bit = 0;
+    /// atoms split as 2^j * (a >> j) + (a & (2^j - 1)) in rewritten shifts
+    std::size_t atoms_split = 0;
+    /// operand range not within the shift's window (may wrap): kept as atom
+    std::size_t kept_range = 0;
+    /// floor of the remainder not expressible: kept as atom
+    std::size_t kept_remainder = 0;
+  };
+
+  const shift_statisticst &shift_statistics() const
+  {
+    return shift_stats;
+  }
+
+  /// Closed integer interval
+  struct intervalt
+  {
+    mp_integer lo, hi;
+  };
+
+  /// An interval containing the value of the integer-typed \p expr read in
+  /// its own type (signed or unsigned), from widths, extensions, masks with
+  /// constants and right shifts by constants (used by --polynorm-shifts).
+  intervalt expr_range(const exprt &expr) const;
+
 private:
   const std::size_t max_monomials;
   const std::size_t max_degree;
   std::size_t capped = 0;
+
+  bool shifts = false;
+  shift_statisticst shift_stats;
+  /// nesting depth of shift_polynomial (bounds the recursion of splits)
+  std::size_t shift_depth = 0;
 
   std::unordered_map<exprt, term_idt, irep_hash> memo;
 
@@ -163,6 +215,18 @@ private:
   exprt placeholder(const exprt &operand);
 
   bool exceeds_caps(const polynomialt &) const;
+
+  /// --polynorm-shifts: the polynomial of `op >> s` (ashr or lshr by a
+  /// constant), or nothing if the rule does not apply.
+  std::optional<polynomialt> shift_polynomial(const exprt &expr);
+  /// Interval of the integer that atom \p atom stands for in a polynomial
+  /// of width \p width (a representative of its value mod 2^width).
+  intervalt atom_range(atom_idt atom, std::size_t width) const;
+  intervalt monomial_range(const monomialt &, std::size_t width) const;
+  /// The expressions (a >> j, a & (2^j - 1)) of the split of atom \p atom
+  /// in a polynomial of type \p type, or nothing if the atom is not split.
+  std::optional<std::pair<exprt, exprt>>
+  split_atom(atom_idt atom, const typet &type, std::size_t j) const;
 };
 
 /// The sharing cache used by boolbvt::convert_bv under `--polynorm`.
@@ -192,6 +256,13 @@ public:
   /// capped C, defs D`; see the definition of the counters in the .cpp.
   void print_statistics(messaget &log) const;
 
+  /// `--polynorm-debug`: record the structurally distinct hits (K) and list
+  /// them in print_statistics.
+  void enable_debug()
+  {
+    debug = true;
+  }
+
   polynomial_normal_formt normal_form;
 
 private:
@@ -207,6 +278,11 @@ private:
   std::size_t terms_seen = 0;
   std::size_t hits = 0;
   std::size_t hits_structurally_distinct = 0;
+
+  bool debug = false;
+  /// --polynorm-debug: (expression, cached representative) of the first
+  /// K hits
+  std::vector<std::pair<exprt, exprt>> k_hits;
 };
 
 #endif // CPROVER_SOLVERS_FLATTENING_POLYNOMIAL_NORMAL_FORM_H

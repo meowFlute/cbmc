@@ -101,6 +101,18 @@ void boolbvt::enable_polynorm()
     polynorm = std::make_shared<polynorm_sharingt>();
 }
 
+void boolbvt::enable_polynorm_shifts()
+{
+  enable_polynorm();
+  polynorm->normal_form.enable_shifts();
+}
+
+void boolbvt::enable_polynorm_debug()
+{
+  enable_polynorm();
+  polynorm->enable_debug();
+}
+
 void boolbvt::print_polynorm_statistics()
 {
   polynorm->print_statistics(log);

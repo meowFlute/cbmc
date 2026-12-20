@@ -130,6 +130,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(dyadic-lazy-commutative)"                                                  \
   "(dyadic-class-lemmas)"                                                      \
   "(polynorm)"                                                                 \
+  "(polynorm-shifts)"                                                          \
+  "(polynorm-debug)"                                                           \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -179,6 +181,10 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "for abstracted float + - * / (experimental)\n"                              \
   " {y--polynorm} \t share circuits of integer terms with equal polynomial "   \
   "normal form over Z_2^w (experimental)\n"                                    \
+  " {y--polynorm-shifts} \t with --polynorm, normalize right shifts by "     \
+  "constants with a quotient/remainder rule (experimental)\n"                  \
+  " {y--polynorm-debug} \t with --polynorm, list the structurally distinct "   \
+  "cache hits\n"                                                               \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

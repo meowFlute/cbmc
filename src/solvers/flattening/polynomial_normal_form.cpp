@@ -31,17 +31,25 @@ Author: Diffblue Ltd.
 /// - Caps: at most max_monomials monomials and degree max_degree; past a cap
 ///   the term becomes an atom (keyed by operator and operand term ids, which
 ///   is sound as + and * are deterministic).
+/// - With --polynorm-shifts (enable_shifts), right shifts by a constant are
+///   normalized with the quotient/remainder rule of shift_polynomial, and
+///   shift atoms are keyed by the value of a constant distance (not its
+///   type).
 
 #include "polynomial_normal_form.h"
 
 #include <util/arith_tools.h>
+#include <util/bitvector_expr.h>
 #include <util/bitvector_types.h>
 #include <util/floatbv_expr.h>
+#include <util/format_expr.h>
 #include <util/invariant.h>
+#include <util/mathematical_types.h>
 #include <util/message.h>
 #include <util/std_expr.h>
 
 #include <algorithm>
+#include <sstream>
 
 static const irep_idt ID_polynorm_term = "polynorm_term";
 
@@ -260,6 +268,18 @@ polynomial_normal_formt::make_atom(const exprt &expr)
           key.operands().end(),
           [](const exprt &a, const exprt &b)
           { return a.get_size_t(ID_value) < b.get_size_t(ID_value); });
+      }
+
+      // --polynorm-shifts: a shift by a constant is a function of the
+      // distance's value only, whatever the distance's type
+      if(
+        shifts && (id == ID_shl || id == ID_lshr || id == ID_ashr) &&
+        expr.operands()[1].is_constant())
+      {
+        const auto distance =
+          numeric_cast<mp_integer>(to_constant_expr(expr.operands()[1]));
+        if(distance.has_value() && *distance >= 0)
+          key.operands()[1] = from_integer(*distance, integer_typet());
       }
     }
   }
@@ -532,6 +552,379 @@ polynomial_normal_formt::ring_polynomial(const exprt &expr, bool &cut_by_cap)
     return result;
   }
 
+  if(
+    shifts && (id == ID_ashr || id == ID_lshr) && expr.operands().size() == 2 &&
+    expr.operands()[0].type() == type && expr.operands()[1].is_constant() &&
+    is_int_bv_type(expr.operands()[1].type()))
+  {
+    return shift_polynomial(expr);
+  }
+
+  return {};
+}
+
+using intervalt = polynomial_normal_formt::intervalt;
+
+static mp_integer pow2(std::size_t n)
+{
+  return power(mp_integer(2), n);
+}
+
+/// floor(a / b) for b > 0
+static mp_integer floor_div(const mp_integer &a, const mp_integer &b)
+{
+  mp_integer q = a / b;
+  if(q * b > a)
+    q -= 1;
+  return q;
+}
+
+/// The values of an integer bit-vector type
+static intervalt type_range(const typet &type)
+{
+  const std::size_t width = ring_width(type);
+  if(type.id() == ID_signedbv)
+    return {-pow2(width - 1), pow2(width - 1) - 1};
+  return {0, pow2(width) - 1};
+}
+
+static intervalt signed_window(std::size_t width)
+{
+  return {-pow2(width - 1), pow2(width - 1) - 1};
+}
+
+static bool within(const intervalt &inner, const intervalt &outer)
+{
+  return inner.lo >= outer.lo && inner.hi <= outer.hi;
+}
+
+static intervalt add(const intervalt &a, const intervalt &b)
+{
+  return {a.lo + b.lo, a.hi + b.hi};
+}
+
+static intervalt multiply(const intervalt &a, const intervalt &b)
+{
+  const mp_integer p[] = {a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi};
+  return {*std::min_element(p, p + 4), *std::max_element(p, p + 4)};
+}
+
+/// v mod 2^width in [0, 2^width), as a coefficient
+static std::uint64_t mod_width(const mp_integer &v, std::size_t width)
+{
+  const mp_integer m = pow2(width);
+  mp_integer r = v % m;
+  if(r < 0)
+    r += m;
+  return r.to_ulong();
+}
+
+/// The coefficient \p c of a polynomial of width \p width as an integer in
+/// [-2^(width-1), 2^(width-1))
+static mp_integer signed_coefficient(std::uint64_t c, std::size_t width)
+{
+  mp_integer v = mp_integer(c);
+  if(v >= pow2(width - 1))
+    v -= pow2(width);
+  return v;
+}
+
+static std::size_t trailing_zeros(mp_integer v)
+{
+  PRECONDITION(v != 0);
+  std::size_t n = 0;
+  while(v % 2 == 0)
+  {
+    v /= 2;
+    ++n;
+  }
+  return n;
+}
+
+intervalt polynomial_normal_formt::expr_range(const exprt &expr) const
+{
+  PRECONDITION(is_int_bv_type(expr.type()));
+  const intervalt full = type_range(expr.type());
+  const std::size_t width = ring_width(expr.type());
+  const exprt e = resolve_definitions(expr);
+
+  if(e.is_constant())
+  {
+    const auto value = numeric_cast<mp_integer>(to_constant_expr(e));
+    if(value.has_value() && within({*value, *value}, full))
+      return {*value, *value};
+    return full;
+  }
+
+  if(
+    e.id() == ID_typecast && e.operands().size() == 1 &&
+    is_int_bv_type(e.operands()[0].type()))
+  {
+    // a value representable in the target type is preserved
+    const intervalt r = expr_range(e.operands()[0]);
+    return within(r, full) ? r : full;
+  }
+
+  if(e.id() == ID_bitand && e.operands().size() == 2)
+  {
+    for(const exprt &op : e.operands())
+    {
+      if(op.is_constant() && op.type() == e.type())
+      {
+        const auto mask = numeric_cast<mp_integer>(to_constant_expr(op));
+        // a non-negative mask (sign bit clear for signed types)
+        if(mask.has_value() && *mask >= 0)
+          return {0, *mask};
+      }
+    }
+    return full;
+  }
+
+  if(
+    (e.id() == ID_lshr || e.id() == ID_ashr) && e.operands().size() == 2 &&
+    e.operands()[0].type() == e.type() && e.operands()[1].is_constant())
+  {
+    const auto distance =
+      numeric_cast<mp_integer>(to_constant_expr(e.operands()[1]));
+    if(!distance.has_value() || *distance < 0 || *distance >= width)
+      return full;
+    const std::size_t d = numeric_cast_v<std::size_t>(*distance);
+    const bool is_signed = e.type().id() == ID_signedbv;
+    // lshr reads its operand as unsigned, ashr as signed: use the operand's
+    // range only if that is its own type's reading
+    if((e.id() == ID_lshr) != is_signed)
+    {
+      const intervalt r = expr_range(e.operands()[0]);
+      return {floor_div(r.lo, pow2(d)), floor_div(r.hi, pow2(d))};
+    }
+    if(e.id() == ID_lshr && d >= 1)
+      return {0, pow2(width - d) - 1}; // signed type, logical shift
+    return full;
+  }
+
+  return full;
+}
+
+intervalt
+polynomial_normal_formt::atom_range(atom_idt atom, std::size_t width) const
+{
+  const exprt &rep = atoms[atom];
+  if(is_int_bv_type(rep.type()) && ring_width(rep.type()) == width)
+    return expr_range(rep);
+  // a wider atom read mod 2^width: any representative will do
+  return signed_window(width);
+}
+
+intervalt polynomial_normal_formt::monomial_range(
+  const monomialt &m,
+  std::size_t width) const
+{
+  intervalt r{1, 1};
+  for(const auto &factor : m)
+  {
+    const intervalt a = atom_range(factor.first, width);
+    for(std::size_t i = 0; i < factor.second; ++i)
+      r = multiply(r, a);
+  }
+  return r;
+}
+
+std::optional<std::pair<exprt, exprt>> polynomial_normal_formt::split_atom(
+  atom_idt atom,
+  const typet &type,
+  std::size_t j) const
+{
+  const exprt &rep = atoms[atom];
+  const std::size_t width = ring_width(type);
+  if(
+    !is_int_bv_type(rep.type()) || ring_width(rep.type()) != width || j == 0 ||
+    j >= width)
+  {
+    return {};
+  }
+  const typet &rep_type = rep.type();
+  const typet distance_type = unsignedbv_typet(32);
+
+  // Extension of a narrower value v: split v itself, so that the atoms are
+  // those of hand-written code on the narrow type. The extension's value is
+  // v if v is unsigned or the extension is signed.
+  if(
+    rep.id() == ID_typecast && rep.operands().size() == 1 &&
+    is_int_bv_type(rep.operands()[0].type()))
+  {
+    const exprt &inner = rep.operands()[0];
+    const std::size_t w0 = ring_width(inner.type());
+    const bool inner_signed = inner.type().id() == ID_signedbv;
+    if(w0 < width && j < w0 && (!inner_signed || rep_type.id() == ID_signedbv))
+    {
+      const exprt distance = from_integer(j, distance_type);
+      exprt quotient = inner_signed ? exprt(ashr_exprt(inner, distance))
+                                    : exprt(lshr_exprt(inner, distance));
+      exprt remainder =
+        bitand_exprt(inner, from_integer(pow2(j) - 1, inner.type()));
+      return std::make_pair(
+        exprt(typecast_exprt(quotient, rep_type)),
+        exprt(typecast_exprt(remainder, rep_type)));
+    }
+  }
+
+  // v = 2^j * floor(v / 2^j) + (v mod 2^j) for the value v of rep in its own
+  // type; floor(v / 2^j) is ashr for a signed and lshr for an unsigned type
+  const exprt distance = from_integer(j, distance_type);
+  exprt quotient = rep_type.id() == ID_signedbv
+                     ? exprt(ashr_exprt(rep, distance))
+                     : exprt(lshr_exprt(rep, distance));
+  exprt remainder = bitand_exprt(rep, from_integer(pow2(j) - 1, rep_type));
+  return std::make_pair(quotient, remainder);
+}
+
+/// --polynorm-shifts. For x = op >> s (1 <= s < w; ashr, of signedbv only,
+/// reads op as signed, lshr as unsigned) with op of normal form p:
+///  1. Choose integer coefficients in [-2^(w-1), 2^(w-1)) and bound the
+///     integer polynomial p_Z over atom ranges (expr_range). If p_Z lies in
+///     the shift's window, the operand's reading equals p_Z exactly (they are
+///     congruent mod 2^w and lie in one window of length 2^w).
+///  2. Split p_Z = 2^s P + R in Z: monomials whose coefficient is divisible
+///     by 2^s go into P; a degree-1 monomial c*a with c = 2^t * odd, t < s,
+///     is split with a = 2^j (a >> j) + (a & (2^j - 1)), j = s - t, giving
+///     (c / 2^t) (a >> j) in P and c (a & (2^j - 1)) in R; the rest stays in
+///     R.
+///  3. x = floor(p_Z / 2^s) = P + floor(R / 2^s). Bound R by intervals: if
+///     floor(R / 2^s) is a constant k on R's range, x = P + k (mod 2^w); if R
+///     is c0 + c * M with M in {0, 1}, x = P + k0 + (k1 - k0) * M with
+///     k0 = floor(c0 / 2^s), k1 = floor((c0 + c) / 2^s). Otherwise the shift
+///     stays an atom (keyed by the operand's normal form, as without the
+///     flag).
+/// The sub-terms a >> j and a & (2^j - 1) are normalized as expressions in
+/// their own right (sharing with hand-written code that computes them).
+std::optional<polynomial_normal_formt::polynomialt>
+polynomial_normal_formt::shift_polynomial(const exprt &expr)
+{
+  const typet &type = expr.type();
+  const std::size_t width = ring_width(type);
+  const std::uint64_t mask = width_mask(width);
+  const auto distance =
+    numeric_cast<mp_integer>(to_constant_expr(expr.operands()[1]));
+  if(!distance.has_value() || *distance < 1 || *distance >= width)
+    return {};
+  const std::size_t s = numeric_cast_v<std::size_t>(*distance);
+  // ashr of an unsignedbv: the bit-blaster replicates the top bit, but
+  // simplify_expr shifts the unsigned value logically; stay out of it
+  if(expr.id() == ID_ashr && type.id() != ID_signedbv)
+    return {};
+  // splits normalize new shifts of sub-terms; bound the nesting
+  if(shift_depth >= 16)
+    return {};
+  struct depth_guardt
+  {
+    std::size_t &depth;
+    explicit depth_guardt(std::size_t &d) : depth(d)
+    {
+      ++depth;
+    }
+    ~depth_guardt()
+    {
+      --depth;
+    }
+  } guard(shift_depth);
+
+  ++shift_stats.seen;
+  const bool arithmetic = expr.id() == ID_ashr;
+  // copy: normalizing sub-terms below may reallocate `terms`
+  const polynomialt p = terms[normalize(expr.operands()[0])].second;
+
+  // 1. the operand's reading is p_Z
+  intervalt total{0, 0};
+  for(const auto &term : p)
+  {
+    const mp_integer c = signed_coefficient(term.second, width);
+    total = add(total, multiply({c, c}, monomial_range(term.first, width)));
+  }
+  const intervalt window =
+    arithmetic ? signed_window(width) : intervalt{0, pow2(width) - 1};
+  if(!within(total, window))
+  {
+    ++shift_stats.kept_range;
+    return {};
+  }
+
+  // 2. p_Z = 2^s P + R
+  const mp_integer two_s = pow2(s);
+  struct remainder_termt
+  {
+    mp_integer coefficient;
+    polynomialt polynomial;
+    intervalt range;
+  };
+  polynomialt quotient;
+  mp_integer remainder_constant = 0;
+  std::vector<remainder_termt> remainder;
+  std::size_t splits = 0;
+  for(const auto &term : p)
+  {
+    const mp_integer c = signed_coefficient(term.second, width);
+    polynomialt monomial;
+    monomial.emplace(term.first, 1);
+    if(c % two_s == 0)
+    {
+      add_to(quotient, monomial, mod_width(c / two_s, width), mask);
+      continue;
+    }
+    if(term.first.empty())
+    {
+      remainder_constant += c;
+      continue;
+    }
+    // c * a alone, with c == 1, is the shift of an atom: nothing to split
+    // (and splitting would normalize this very expression again)
+    const bool is_atom_shift = p.size() == 1 && c == 1;
+    if(!is_atom_shift && term.first.size() == 1 && term.first[0].second == 1)
+    {
+      const std::size_t t = trailing_zeros(c);
+      const auto split = split_atom(term.first[0].first, type, s - t);
+      if(split.has_value())
+      {
+        const polynomialt high = terms[normalize(split->first)].second;
+        const polynomialt low = terms[normalize(split->second)].second;
+        add_to(quotient, high, mod_width(c / pow2(t), width), mask);
+        remainder.push_back({c, low, expr_range(split->second)});
+        ++splits;
+        continue;
+      }
+    }
+    remainder.push_back({c, monomial, monomial_range(term.first, width)});
+  }
+
+  // 3. x = P + floor(R / 2^s)
+  intervalt r{remainder_constant, remainder_constant};
+  for(const auto &term : remainder)
+    r = add(r, multiply({term.coefficient, term.coefficient}, term.range));
+  const mp_integer k_lo = floor_div(r.lo, two_s);
+  const mp_integer k_hi = floor_div(r.hi, two_s);
+
+  polynomialt constant_one;
+  constant_one.emplace(monomialt{}, 1);
+  polynomialt result = quotient;
+  if(k_lo == k_hi)
+  {
+    add_to(result, constant_one, mod_width(k_lo, width), mask);
+    ++shift_stats.floor_constant;
+    shift_stats.atoms_split += splits;
+    return result;
+  }
+  if(remainder.size() == 1 && within(remainder.front().range, {0, 1}))
+  {
+    const mp_integer k0 = floor_div(remainder_constant, two_s);
+    const mp_integer k1 =
+      floor_div(remainder_constant + remainder.front().coefficient, two_s);
+    add_to(result, constant_one, mod_width(k0, width), mask);
+    add_to(
+      result, remainder.front().polynomial, mod_width(k1 - k0, width), mask);
+    ++shift_stats.floor_bit;
+    shift_stats.atoms_split += splits;
+    return result;
+  }
+  ++shift_stats.kept_remainder;
   return {};
 }
 
@@ -671,6 +1064,8 @@ const bvt *polynorm_sharingt::lookup(const exprt &expr)
   if(v6_key(expr) != v6_key(it->second.representative))
   {
     ++hits_structurally_distinct;
+    if(debug && k_hits.size() < 200)
+      k_hits.emplace_back(expr, it->second.representative);
   }
   return &it->second.bv;
 }
@@ -695,5 +1090,40 @@ void polynorm_sharingt::print_statistics(messaget &log) const
                << " (structurally distinct " << hits_structurally_distinct
                << "), atoms " << normal_form.number_of_atoms() << ", capped "
                << normal_form.number_of_capped() << ", defs "
-               << normal_form.number_of_definitions_used() << messaget::eom;
+               << normal_form.number_of_definitions_used();
+  if(normal_form.shifts_enabled())
+  {
+    const auto &st = normal_form.shift_statistics();
+    log.status() << ", shifts " << st.seen << " (floor-const "
+                 << st.floor_constant << ", floor-bit " << st.floor_bit
+                 << ", atoms split " << st.atoms_split << ", kept-range "
+                 << st.kept_range << ", kept-remainder " << st.kept_remainder
+                 << ")";
+  }
+  log.status() << messaget::eom;
+
+  if(debug)
+  {
+    const auto shorten = [](const exprt &e)
+    {
+      std::ostringstream os;
+      os << format(e);
+      std::string s = os.str();
+      if(s.size() > 400)
+        s = s.substr(0, 400) + "...";
+      return s;
+    };
+    std::size_t i = 0;
+    for(const auto &hit : k_hits)
+    {
+      log.status() << "polynorm K-hit " << ++i << ": " << shorten(hit.first)
+                   << "  ==  " << shorten(hit.second) << messaget::eom;
+    }
+    if(hits_structurally_distinct > k_hits.size())
+    {
+      log.status() << "polynorm K-hits not listed: "
+                   << hits_structurally_distinct - k_hits.size()
+                   << messaget::eom;
+    }
+  }
 }

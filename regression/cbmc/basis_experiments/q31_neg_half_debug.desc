@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+q31_neg_half.c
+--polynorm --polynorm-shifts --polynorm-debug --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^polynorm K-hit 1: .*  ==  .*$
+--
+^warning: ignoring

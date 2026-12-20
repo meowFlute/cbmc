@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+q15_rescale_regroup.c
+--polynorm --polynorm-shifts --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^polynorm: terms \d+, .*, shifts \d+ \(floor-const \d+, floor-bit \d+, atoms split \d+, kept-range \d+, kept-remainder \d+\)$
+--
+^warning: ignoring
