@@ -808,4 +808,9 @@ void bv_refinementt::log_dyadic_statistics() const
                      << ", max k " << lsb_max_k << ", exact " << lsb_exact
                      << messaget::eom;
   }
+  if(config_.dyadic_class_lemmas)
+  {
+    log.statistics() << "Dyadic class lemmas: ops " << class_lemma_ops
+                     << ", clauses " << class_lemma_clauses << messaget::eom;
+  }
 }

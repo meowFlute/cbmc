@@ -7,6 +7,7 @@ Author: Daniel Kroening, kroening@kroening.com
 \*******************************************************************/
 
 #include "bv_refinement.h"
+#include "float_class_lemmas.h"
 
 #include <util/arith_tools.h>
 #include <util/bitvector_types.h>
@@ -21,6 +22,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <solvers/floatbv/float_utils.h>
 #include <solvers/prop/literal_expr.h>
 #include <solvers/refinement/dyadic_interval.h>
+#include <solvers/sat/cnf.h>
 
 #include <algorithm>
 #include <limits>
@@ -2126,6 +2128,38 @@ bool bv_refinementt::conflicts_with(approximationt &a)
   return false;
 }
 
+/// --dyadic-class-lemmas: assert the exact IEEE class/sign lemmas of an
+/// abstracted floatbv plus/minus/mult/div (float_class_lemmas.h). They are
+/// implied by the exact circuit, so they hold in every later refinement.
+void bv_refinementt::add_class_lemmas(const approximationt &a)
+{
+  const irep_idt &id = a.expr.id();
+  if(
+    a.expr.type().id() != ID_floatbv ||
+    (id != ID_floatbv_plus && id != ID_floatbv_minus && id != ID_floatbv_mult &&
+     id != ID_floatbv_div))
+  {
+    return;
+  }
+
+  const cnft *cnf = dynamic_cast<const cnft *>(&prop);
+  const std::size_t clauses_before = cnf ? cnf->no_clauses() : 0;
+  const std::vector<literalt> lemmas = float_class_lemmas(
+    prop,
+    ieee_float_spect(to_floatbv_type(a.expr.type())),
+    id,
+    a.op0_bv,
+    a.op1_bv,
+    a.rm_bv,
+    a.result_bv);
+  for(const literalt &l : lemmas)
+    prop.l_set_to_true(l);
+  class_lemma_ops++;
+  // without a CNF backend, count one clause per lemma
+  class_lemma_clauses +=
+    cnf ? cnf->no_clauses() - clauses_before : lemmas.size();
+}
+
 void bv_refinementt::initialize(approximationt &a)
 {
   a.over_state = a.under_state = 0;
@@ -2541,6 +2575,8 @@ bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
     dep_trail.push_back(a.id_nr);
 
     bv = a.result_bv;
+    if(config_.dyadic_class_lemmas)
+      add_class_lemmas(a);
     initialize(a);
     return a;
   }

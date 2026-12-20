@@ -476,6 +476,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
   if(options.get_bool_option("no-dyadic-lazy-commutative"))
     info.dyadic_lazy_commutative = false;
   info.dyadic_lsb_cells = options.get_bool_option("dyadic-lsb-cells");
+  info.dyadic_class_lemmas = options.get_bool_option("dyadic-class-lemmas");
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -535,6 +536,7 @@ solver_factoryt::get_string_refinement()
   if(options.get_bool_option("no-dyadic-lazy-commutative"))
     info.dyadic_lazy_commutative = false;
   info.dyadic_lsb_cells = options.get_bool_option("dyadic-lsb-cells");
+  info.dyadic_class_lemmas = options.get_bool_option("dyadic-class-lemmas");
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -942,6 +944,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("dyadic-lsb-cells"))
     options.set_option("dyadic-lsb-cells", true);
+
+  if(cmdline.isset("dyadic-class-lemmas"))
+    options.set_option("dyadic-class-lemmas", true);
 
   if(cmdline.isset("polynorm"))
     options.set_option("polynorm", true);

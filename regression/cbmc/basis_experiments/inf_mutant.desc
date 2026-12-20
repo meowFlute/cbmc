@@ -1,0 +1,9 @@
+CORE broken-smt-backend no-new-smt
+inf_mutant.c
+--refine-dyadic --dyadic-class-lemmas --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+^Dyadic class lemmas: ops [1-9]\d*, clauses \d+$
+--
+^warning: ignoring
