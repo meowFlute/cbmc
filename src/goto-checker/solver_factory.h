@@ -128,6 +128,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(no-dyadic-lazy-congruence)"                                                \
   "(dyadic-lsb-cells)"                                                         \
   "(dyadic-lazy-commutative)"                                                  \
+  "(dyadic-class-lemmas)"                                                      \
   "(polynorm)"                                                                 \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
@@ -174,6 +175,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "low-bit slices when a witness disagrees in its low bits (experimental)\n"   \
   " {y--dyadic-lazy-commutative} \t let witness-driven congruence lemmas "     \
   "relate commuted operands of * and + (experimental)\n"                       \
+  " {y--dyadic-class-lemmas} \t assert exact IEEE class and sign lemmas "      \
+  "for abstracted float + - * / (experimental)\n"                              \
   " {y--polynorm} \t share circuits of integer terms with equal polynomial "   \
   "normal form over Z_2^w (experimental)\n"                                    \
   " {y--max-node-refinement} \t "                                              \

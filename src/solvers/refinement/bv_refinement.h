@@ -65,6 +65,9 @@ private:
     /// Refine integer multiplications with exact low-bit slices when a
     /// spurious witness disagrees in its low bits (see dyadic_lsb.h)
     bool dyadic_lsb_cells = false;
+    /// Assert exact IEEE class/sign lemmas for abstracted floatbv
+    /// plus/minus/mult/div up front (see float_class_lemmas.h)
+    bool dyadic_class_lemmas = false;
   };
 
 public:
@@ -183,6 +186,7 @@ private:
   void check_SAT(approximationt &approximation);
   void check_UNSAT(approximationt &approximation);
   void initialize(approximationt &approximation);
+  void add_class_lemmas(const approximationt &approximation);
   void get_values(approximationt &approximation);
   void check_SAT();
   void check_UNSAT();
@@ -239,6 +243,8 @@ private:
   std::size_t lazy_congruence_lemmas = 0;
   std::set<std::pair<std::size_t, std::size_t>> lazy_commutative_pairs;
   std::size_t lazy_commutative_lemmas = 0;
+  std::size_t class_lemma_ops = 0;
+  std::size_t class_lemma_clauses = 0;
   std::unordered_map<unsigned, std::size_t> var_to_dep_group;
   std::vector<std::vector<std::size_t>> dep_groups;
   std::vector<std::size_t> singleton_dep_group;
