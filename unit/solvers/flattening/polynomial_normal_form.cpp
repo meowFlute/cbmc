@@ -13,6 +13,7 @@ Author: Diffblue Ltd.
 #include <util/bitvector_expr.h>
 #include <util/bitvector_types.h>
 #include <util/floatbv_expr.h>
+#include <util/format_expr.h>
 #include <util/ieee_float.h>
 #include <util/namespace.h>
 #include <util/replace_symbol.h>
@@ -610,4 +611,297 @@ TEST_CASE(
   const symbol_exprt w("w", unsignedbv_typet(32));
   nf.record_definition(w, plus_exprt(a, b));
   REQUIRE(nf.term_type(nf.normalize(w)) == unsignedbv_typet(32));
+}
+
+namespace
+{
+/// Random shift operands for --polynorm-shifts: sums of c * atom (and
+/// occasionally a product of two atoms) plus a constant, over atoms that
+/// have narrow ranges (extensions, masks, shifts of symbols), with
+/// coefficients of the form +-odd * 2^t close to the shift distance.
+class random_shiftt
+{
+public:
+  explicit random_shiftt(std::uint64_t seed) : gen(seed)
+  {
+  }
+
+  random_exprt gen;
+
+  static const std::vector<std::size_t> &source_widths()
+  {
+    static const std::vector<std::size_t> widths = {4, 8, 16, 32, 64};
+    return widths;
+  }
+
+  exprt atom(const typet &type)
+  {
+    const std::size_t width = to_bitvector_type(type).get_width();
+    std::vector<std::size_t> narrower;
+    for(std::size_t w0 : source_widths())
+      if(w0 < width)
+        narrower.push_back(w0);
+    const std::size_t i = gen.below(3);
+    const unsignedbv_typet distance_type(32);
+    switch(gen.below(narrower.empty() ? 1 : 5))
+    {
+    case 0:
+    {
+      // a symbol of the same width (full range), or a truncated wider one
+      const bool exists =
+        std::find(source_widths().begin(), source_widths().end(), width) !=
+        source_widths().end();
+      return typecast_exprt::conditional_cast(
+        random_exprt::symbol(
+          i, random_exprt::int_type(exists ? width : 64, gen.below(2))),
+        type);
+    }
+    case 1:
+    case 2:
+    {
+      // zero or sign extension of a narrower symbol
+      const std::size_t w0 = narrower[gen.below(narrower.size())];
+      return typecast_exprt(
+        random_exprt::symbol(i, random_exprt::int_type(w0, gen.below(2))),
+        type);
+    }
+    case 3:
+    {
+      // extension of a masked narrower symbol
+      const std::size_t w0 = narrower[gen.below(narrower.size())];
+      const typet t0 = random_exprt::int_type(w0, gen.below(2));
+      const std::size_t k = 1 + gen.below(w0 - 1);
+      return typecast_exprt(
+        bitand_exprt(
+          random_exprt::symbol(i, t0),
+          from_integer(power(mp_integer(2), k) - 1, t0)),
+        type);
+    }
+    default:
+    {
+      // extension of a right shift of a narrower symbol
+      const std::size_t w0 = narrower[gen.below(narrower.size())];
+      const typet t0 = random_exprt::int_type(w0, gen.below(2));
+      const exprt d = from_integer(gen.below(w0), distance_type);
+      const exprt sym = random_exprt::symbol(i, t0);
+      return typecast_exprt(
+        gen.below(2) ? exprt(ashr_exprt(sym, d)) : exprt(lshr_exprt(sym, d)),
+        type);
+    }
+    }
+  }
+
+  exprt coefficient(const typet &type, std::size_t s)
+  {
+    const std::size_t width = to_bitvector_type(type).get_width();
+    // t in {s - 1, s, s + 1} (clipped), or anywhere
+    std::size_t t = s + gen.below(3);
+    t = t == 0 ? 0 : std::min(width - 1, t - 1);
+    if(gen.below(3) == 0)
+      t = gen.below(width);
+    static const std::int64_t odd[] = {1, 1, 1, 3, 5, -1, -1, -3};
+    const mp_integer c = odd[gen.below(8)] * power(mp_integer(2), t);
+    return from_integer(c, type);
+  }
+
+  /// op >> s for a random op
+  exprt shift(const typet &type, std::size_t s)
+  {
+    exprt::operandst summands;
+    const std::size_t n = 1 + gen.below(3);
+    for(std::size_t k = 0; k < n; ++k)
+    {
+      exprt term = atom(type);
+      if(gen.below(6) == 0)
+        term = mult_exprt(term, atom(type));
+      summands.push_back(mult_exprt(coefficient(type, s), term));
+    }
+    if(gen.below(2))
+      summands.push_back(gen.constant(type));
+    const exprt op = summands.size() == 1
+                       ? summands.front()
+                       : multi_ary_exprt(ID_plus, summands, type);
+    const exprt d = from_integer(s, unsignedbv_typet(32));
+    if(gen.below(2))
+      return ashr_exprt(op, d);
+    return lshr_exprt(op, d);
+  }
+
+  /// Values for all symbols, with the extremes of each type often.
+  replace_symbolt assignment()
+  {
+    replace_symbolt result;
+    for(std::size_t w : source_widths())
+      for(bool is_signed : {false, true})
+      {
+        const typet t = random_exprt::int_type(w, is_signed);
+        const auto range = [&]() -> std::pair<mp_integer, mp_integer>
+        {
+          if(is_signed)
+            return {-power(2, w - 1), power(2, w - 1) - 1};
+          return {0, power(2, w) - 1};
+        }();
+        for(std::size_t i = 0; i < 3; ++i)
+        {
+          exprt value;
+          switch(gen.below(6))
+          {
+          case 0:
+            value = from_integer(range.first, t);
+            break;
+          case 1:
+            value = from_integer(range.second, t);
+            break;
+          case 2:
+            value = from_integer(range.first + gen.below(4), t);
+            break;
+          default:
+            value = gen.constant(t);
+          }
+          result.insert(random_exprt::symbol(i, t), value);
+        }
+      }
+    return result;
+  }
+};
+} // namespace
+
+TEST_CASE(
+  "polynomial normal form: --polynorm-shifts random differential",
+  "[core][solvers][flattening][polynorm][polynorm_shifts]")
+{
+  symbol_tablet symbol_table;
+  const namespacet ns(symbol_table);
+  random_shiftt gen(0x5417);
+
+  std::size_t rewritten = 0, floor_bit = 0, split = 0;
+  std::size_t checks = 0;
+  for(std::size_t width : {8, 12, 16, 24, 32, 48, 64})
+  {
+    for(bool is_signed : {false, true})
+    {
+      const typet type = random_exprt::int_type(width, is_signed);
+      for(std::size_t i = 0; i < 150; ++i)
+      {
+        polynomial_normal_formt nf;
+        nf.enable_shifts();
+        const std::size_t s = 1 + gen.gen.below(width - 1);
+        const exprt e = gen.shift(type, s);
+        const exprt normal = nf.to_expr(nf.normalize(e));
+        REQUIRE(normal.type() == e.type());
+        const auto &st = nf.shift_statistics();
+        rewritten += st.floor_constant + st.floor_bit;
+        floor_bit += st.floor_bit;
+        split += st.atoms_split;
+        for(std::size_t j = 0; j < 40; ++j)
+        {
+          const replace_symbolt assignment = gen.assignment();
+          const exprt v1 = evaluate(e, assignment, ns);
+          const exprt v2 = evaluate(normal, assignment, ns);
+          if(v1 != v2)
+          {
+            INFO("expr: " << format(e));
+            INFO("normal form: " << format(normal));
+            REQUIRE(v1 == v2);
+          }
+          ++checks;
+        }
+      }
+    }
+  }
+  // the rule must actually fire, including the floor-bit form and splits
+  INFO(
+    "rewritten " << rewritten << ", floor_bit " << floor_bit << ", split "
+                 << split);
+  REQUIRE(rewritten > 200);
+  REQUIRE(floor_bit > 20);
+  REQUIRE(split > 50);
+  REQUIRE(checks == 7 * 2 * 150 * 40);
+}
+
+TEST_CASE(
+  "polynomial normal form: --polynorm-shifts on the generic generator",
+  "[core][solvers][flattening][polynorm][polynorm_shifts]")
+{
+  // the X1 random differential (shifts of arbitrary terms), with the rule on
+  symbol_tablet symbol_table;
+  const namespacet ns(symbol_table);
+  random_exprt gen(271828);
+  for(std::size_t width : {8, 16, 32, 64})
+  {
+    for(std::size_t i = 0; i < 40; ++i)
+    {
+      polynomial_normal_formt nf;
+      nf.enable_shifts();
+      const typet type = random_exprt::int_type(width, i % 2 == 0);
+      const exprt e = gen.gen(type, 5);
+      const exprt normal = nf.to_expr(nf.normalize(e));
+      for(std::size_t j = 0; j < 100; ++j)
+      {
+        const replace_symbolt assignment = gen.assignment();
+        const exprt v1 = evaluate(e, assignment, ns);
+        const exprt v2 = evaluate(normal, assignment, ns);
+        if(v1 != v2)
+        {
+          INFO("expr: " << format(e));
+          INFO("normal form: " << format(normal));
+          REQUIRE(v1 == v2);
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE(
+  "polynomial normal form: --polynorm-shifts known identities",
+  "[core][solvers][flattening][polynorm][polynorm_shifts]")
+{
+  const signedbv_typet s32(32), s64(64), s16(16);
+  const unsignedbv_typet u32(32), u16(16);
+  const symbol_exprt a("a", s32), h("h", s16), uh("uh", u16), b("b", s32);
+  const exprt one = from_integer(1, s32);
+
+  polynomial_normal_formt nf;
+  nf.enable_shifts();
+  auto same = [&nf](const exprt &x, const exprt &y)
+  { return nf.normalize(x) == nf.normalize(y); };
+
+  // CS3 F4: (int32)(((int64)a * -(1 << 30)) >> 31) == -(a >> 1) - (a & 1)
+  const exprt q31 = typecast_exprt(
+    ashr_exprt(
+      mult_exprt(typecast_exprt(a, s64), from_integer(-(1LL << 30), s64)),
+      from_integer(31, s32)),
+    s32);
+  const exprt hand =
+    minus_exprt(unary_minus_exprt(ashr_exprt(a, one)), bitand_exprt(a, one));
+  REQUIRE(same(q31, hand));
+  // the mutant (drops the a & 1 correction) differs
+  REQUIRE_FALSE(same(q31, unary_minus_exprt(ashr_exprt(a, one))));
+  // the shift distance's type does not matter
+  REQUIRE(same(
+    ashr_exprt(a, from_integer(1, u32)), ashr_exprt(a, from_integer(1, s32))));
+
+  // floor semantics with a negative remainder: (2h - 1) >> 1 == h - 1
+  const exprt hx = typecast_exprt(h, s32);
+  const exprt two_h_minus_1 =
+    minus_exprt(mult_exprt(hx, from_integer(2, s32)), one);
+  REQUIRE(same(ashr_exprt(two_h_minus_1, one), minus_exprt(hx, one)));
+  REQUIRE_FALSE(same(ashr_exprt(two_h_minus_1, one), hx));
+  // lshr: ((u32)uh * 6) >> 1 == (u32)uh * 3
+  const exprt ux = typecast_exprt(uh, u32);
+  REQUIRE(same(
+    lshr_exprt(mult_exprt(ux, from_integer(6, u32)), from_integer(1, u32)),
+    mult_exprt(ux, from_integer(3, u32))));
+  // no rewrite when the operand may wrap: (2a) >> 1 is not a
+  REQUIRE_FALSE(same(ashr_exprt(mult_exprt(a, from_integer(2, s32)), one), a));
+  // nor when the remainder's floor is not a function of one bit
+  REQUIRE_FALSE(same(
+    ashr_exprt(mult_exprt(a, b), from_integer(15, s32)),
+    ashr_exprt(mult_exprt(a, b), from_integer(16, s32))));
+  // rounding: ((int32)h + 1) >> 1 == (h >> 1) + (h & 1), in 32 bits
+  REQUIRE(same(
+    ashr_exprt(plus_exprt(hx, one), one),
+    plus_exprt(
+      typecast_exprt(ashr_exprt(h, from_integer(1, s32)), s32),
+      typecast_exprt(bitand_exprt(h, from_integer(1, s16)), s32))));
 }

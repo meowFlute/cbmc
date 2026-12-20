@@ -103,6 +103,12 @@ public:
   /// Share the circuits of terms with equal word-level polynomial normal
   /// form (`--polynorm`, see polynomial_normal_form.h).
   void enable_polynorm();
+  /// `--polynorm-shifts`: also normalize right shifts by constants (implies
+  /// enable_polynorm).
+  void enable_polynorm_shifts();
+  /// `--polynorm-debug`: list the structurally distinct hits (implies
+  /// enable_polynorm).
+  void enable_polynorm_debug();
 
   enum class unbounded_arrayt { U_NONE, U_ALL, U_AUTO };
   unbounded_arrayt unbounded_array;

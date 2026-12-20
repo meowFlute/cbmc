@@ -372,7 +372,13 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_default()
   set_decision_procedure_time_limit(*bv_pointers);
 
   if(options.get_bool_option("polynorm"))
+  {
     bv_pointers->enable_polynorm();
+    if(options.get_bool_option("polynorm-shifts"))
+      bv_pointers->enable_polynorm_shifts();
+    if(options.get_bool_option("polynorm-debug"))
+      bv_pointers->enable_polynorm_debug();
+  }
 
   std::unique_ptr<boolbvt> boolbv = std::move(bv_pointers);
   return std::make_unique<solvert>(std::move(boolbv), std::move(sat_solver));
@@ -483,7 +489,13 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
     std::make_unique<bv_refinementt>(info);
   set_decision_procedure_time_limit(*decision_procedure);
   if(options.get_bool_option("polynorm"))
+  {
     decision_procedure->enable_polynorm();
+    if(options.get_bool_option("polynorm-shifts"))
+      decision_procedure->enable_polynorm_shifts();
+    if(options.get_bool_option("polynorm-debug"))
+      decision_procedure->enable_polynorm_debug();
+  }
   return std::make_unique<solvert>(
     std::move(decision_procedure), std::move(prop));
 }
@@ -950,6 +962,12 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("polynorm"))
     options.set_option("polynorm", true);
+
+  if(cmdline.isset("polynorm-shifts"))
+    options.set_option("polynorm-shifts", true);
+
+  if(cmdline.isset("polynorm-debug"))
+    options.set_option("polynorm-debug", true);
 
   if(cmdline.isset("refine"))
   {
