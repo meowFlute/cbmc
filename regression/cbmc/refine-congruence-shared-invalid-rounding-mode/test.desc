@@ -1,0 +1,10 @@
+CORE
+main.c
+--refine-arithmetic --refine-congruence --no-standard-checks
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring
+--
+The same program with --refine-arithmetic --refine-congruence.

@@ -491,9 +491,98 @@ void bv_refinementt::initialize(approximationt &a)
     a.add_under_assumption(!a.op1_bv[i]);
 }
 
+/// Whether \p bv is the constant 0, ..., 4, i.e. a valid rounding mode.
+static bool is_valid_constant_rounding_mode(const bvt &bv)
+{
+  if(!bv_utilst::is_constant(bv))
+    return false;
+
+  mp_integer value = 0;
+  for(std::size_t i = 0; i < bv.size(); ++i)
+    if(bv[i].is_true())
+      value += power(2, i);
+
+  return value <= ieee_floatt::ROUND_TO_AWAY;
+}
+
+/// Whether the approximations of \p expr and of another expression of the same
+/// operator and type, with operands that have the same literals, can share one
+/// result. This holds if the operator is a function of its operands. It is not
+/// if the circuit has unconstrained bits: floating-point operations whose
+/// rounding mode is not one of the five valid constants (the exact circuits
+/// return a fresh bit per circuit), and the integer / and % with a divisor
+/// that may be zero.
+bool bv_refinementt::shares_result(const exprt &expr)
+{
+  const irep_idt &id = expr.id();
+
+  if(expr.operands().size() == 3)
+  {
+    // floating-point operation: the third operand is the rounding mode
+    return is_valid_constant_rounding_mode(convert_bv(expr.operands()[2]));
+  }
+
+  if(id == ID_div || id == ID_mod)
+  {
+    for(const literalt &l : convert_bv(expr.operands()[1]))
+      if(l.is_true())
+        return true;
+    return false;
+  }
+
+  return true;
+}
+
 bv_refinementt::approximationt &
 bv_refinementt::add_approximation(
   const exprt &expr, bvt &bv)
+{
+  if(!config_.refine_congruence || !shares_result(expr))
+    return new_approximation(expr, bv);
+
+  // The approximated operators are functions of their operands (for
+  // floating-point operations the rounding mode is the third operand), so
+  // approximations with the same operand literals can share one result.
+  // Converting the operands here is cached by boolbvt, so new_approximation
+  // gets the same literals.
+  approximation_keyt key;
+  key.id = expr.id();
+  key.type = expr.type();
+  for(const auto &op : expr.operands())
+  {
+    std::vector<unsigned> lits;
+    for(const literalt &l : convert_bv(op))
+      lits.push_back(l.get());
+    key.operands.push_back(std::move(lits));
+  }
+
+  // the operands of commutative operators are sorted; the rounding mode of
+  // floating-point operations stays in its place
+  const bool commutative = expr.id() == ID_mult ||
+                           expr.id() == ID_floatbv_plus ||
+                           expr.id() == ID_floatbv_mult;
+  if(
+    commutative && key.operands.size() >= 2 &&
+    key.operands[1] < key.operands[0])
+  {
+    std::swap(key.operands[0], key.operands[1]);
+  }
+
+  const auto hit = approximation_cache.find(key);
+  if(hit != approximation_cache.end())
+  {
+    ++congruence_sharing_hits;
+    bv = hit->second->result_bv;
+    return *hit->second;
+  }
+
+  approximationt &a = new_approximation(expr, bv);
+  approximation_cache.emplace(std::move(key), &a);
+  return a;
+}
+
+bv_refinementt::approximationt &
+bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
 {
   approximations.push_back(approximationt(approximations.size()));
   approximationt &a=approximations.back();

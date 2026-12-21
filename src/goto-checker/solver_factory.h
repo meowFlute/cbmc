@@ -117,6 +117,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(max-node-refinement):"                                                     \
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
+  "(refine-congruence)"                                                        \
   "(share-float-ops)"                                                          \
   "(share-commutative)"                                                        \
   "(outfile):"                                                                 \
@@ -144,6 +145,10 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine} \t use refinement procedure (experimental)\n"                  \
   " {y--refine-arrays} \t use refinement for arrays only\n"                    \
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
+  " {y--refine-congruence} \t with --refine-arithmetic: share the "            \
+  "approximations of the same operation on the same operands, and require "    \
+  "equal results for equal operands (also for commutative operations with "    \
+  "swapped operands)\n"                                                        \
   " {y--share-float-ops} \t reuse the circuits of floating-point and "         \
   "integer operations whose operands have identical literals\n"                \
   " {y--share-commutative} \t with --share-float-ops: also share commutative " \

@@ -1,0 +1,11 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--refine-arithmetic --refine-congruence --no-standard-checks
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+--
+^warning: ignoring
+--
+The same program as refine-congruence-invalid-rounding-mode, with the
+rounding mode restricted to the valid ones.

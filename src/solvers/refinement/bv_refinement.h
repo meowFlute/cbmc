@@ -14,6 +14,12 @@ Author: Daniel Kroening, kroening@kroening.com
 
 #include <solvers/flattening/bv_pointers.h>
 
+#include <map>
+#include <set>
+#include <tuple>
+#include <utility>
+#include <vector>
+
 #define MAX_STATE 10000
 
 class bv_refinementt:public bv_pointerst
@@ -28,6 +34,12 @@ private:
     bool refine_arrays=true;
     /// Enable arithmetic refinement
     bool refine_arithmetic=true;
+    /// Enforce functional consistency between the approximations of the same
+    /// operator: approximations with identical operand literals share one
+    /// result, and approximations whose operands have equal values in a model
+    /// get equal results (lemmas are added lazily). Commutative operations
+    /// are also matched with swapped operands.
+    bool refine_congruence = false;
   };
 public:
   struct infot:public configt
@@ -101,11 +113,51 @@ private:
   void check_UNSAT();
   void arrays_overapproximated();
   void freeze_lazy_constraints();
+  approximationt &new_approximation(const exprt &expr, bvt &bv);
+  bool shares_result(const exprt &expr);
+  bool add_congruence_lemmas();
+  void report_congruence();
 
   // MEMBERS
 
   bool progress;
   std::list<approximationt> approximations;
+
+  /// Structural sharing of approximations (--refine-congruence): operator,
+  /// type and the literals of the operands (sorted for commutative operators)
+  struct approximation_keyt
+  {
+    irep_idt id;
+    typet type;
+    std::vector<std::vector<unsigned>> operands;
+
+    bool operator<(const approximation_keyt &other) const
+    {
+      if(id != other.id)
+        return id < other.id;
+      if(type != other.type)
+        return type < other.type;
+      return operands < other.operands;
+    }
+  };
+  std::map<approximation_keyt, approximationt *> approximation_cache;
+  /// Identifies a congruence lemma for a pair of approximations: their ids
+  /// and, if the rounding mode is not a constant, the rounding mode of the
+  /// model (the lemma's premise fixes it, so each rounding mode needs its
+  /// own lemma); -1 otherwise.
+  using congruence_pair_keyt =
+    std::tuple<std::size_t, std::size_t, mp_integer>;
+  static congruence_pair_keyt
+  congruence_pair_key(const approximationt &a, const approximationt &b);
+  /// Pairs of approximations that already have a congruence lemma for the
+  /// operands in the same order
+  std::set<congruence_pair_keyt> congruence_pairs;
+  /// Pairs of approximations that already have a congruence lemma for the
+  /// operands of a commutative operation in the opposite order
+  std::set<congruence_pair_keyt> congruence_comm_pairs;
+  std::size_t congruence_sharing_hits = 0;
+  std::size_t congruence_lemmas = 0;
+  std::size_t congruence_comm_lemmas = 0;
 
 protected:
   // use gui format
