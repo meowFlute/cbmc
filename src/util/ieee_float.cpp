@@ -1077,14 +1077,34 @@ ieee_floatt &ieee_floatt::operator/=(const ieee_floatt &other)
     return *this;
   }
 
-  exponent-=other.exponent;
-  fraction*=power(2, spec.f);
+  exponent -= other.exponent;
 
-  // to account for error
-  fraction*=power(2, spec.f);
-  exponent-=spec.f;
+  // A subnormal dividend has fewer than spec.f + 1 significant bits in its
+  // fraction. Normalize it, so that the quotient below always has enough
+  // bits for align() to round correctly.
+  if(!fraction.is_zero())
+  {
+    const mp_integer normal_min = power(2, spec.f);
+    while(fraction < normal_min)
+    {
+      fraction *= 2;
+      --exponent;
+    }
+  }
 
-  fraction/=other.fraction;
+  // With 2^f <= fraction < 2^(f+1) and 1 <= other.fraction < 2^(f+1), the
+  // quotient has at least f+3 significant bits: the significand, a guard bit
+  // and a round bit.
+  const std::size_t shift = spec.f + 3;
+  fraction *= power(2, shift);
+  exponent -= shift - spec.f;
+
+  // Bit 0 of the quotient lies strictly below the round bit; set it when the
+  // remainder is non-zero to record the sticky bit.
+  const mp_integer remainder = fraction % other.fraction;
+  fraction /= other.fraction;
+  if(!remainder.is_zero() && fraction.is_even())
+    ++fraction;
 
   if(other.sign_flag)
     negate();

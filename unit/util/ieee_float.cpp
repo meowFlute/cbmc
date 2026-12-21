@@ -10,7 +10,11 @@ Author: Daniel Kroening, dkr@amazon.com
 
 #include <testing-utils/use_catch.h>
 
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
+#include <random>
 
 TEST_CASE("Make an IEEE 754 one", "[core][util][ieee_float]")
 {
@@ -212,5 +216,65 @@ TEST_CASE(
     REQUIRE(ieee_float_valuet::NaN(dp).to_integer() == 0);
     REQUIRE(ieee_float_valuet::plus_infinity(dp).to_integer() == 0);
     REQUIRE(ieee_float_valuet::minus_infinity(dp).to_integer() == 0);
+  }
+}
+
+TEST_CASE(
+  "ieee_floatt division matches the host FPU, including subnormal dividends",
+  "[core][util][ieee_float]")
+{
+  const auto bits_of = [](float f)
+  {
+    std::uint32_t bits;
+    std::memcpy(&bits, &f, sizeof(bits));
+    return bits;
+  };
+  const auto float_of = [](std::uint32_t bits)
+  {
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+  };
+
+  const auto divide = [](float a, float b)
+  {
+    ieee_float_valuet lhs;
+    lhs.from_float(a);
+    ieee_float_valuet rhs;
+    rhs.from_float(b);
+    ieee_floatt result(lhs, ieee_floatt::ROUND_TO_EVEN);
+    result /= ieee_floatt(rhs, ieee_floatt::ROUND_TO_EVEN);
+    return result;
+  };
+
+  SECTION("the smallest subnormal divided by a small normal")
+  {
+    const ieee_floatt result = divide(0x1p-149f, 0x1.8p-126f);
+    REQUIRE(result.to_float() == 0x1.555556p-24f);
+  }
+
+  SECTION("random pairs, biased towards subnormal dividends")
+  {
+    std::mt19937 gen(12345);
+    std::uniform_int_distribution<std::uint32_t> dist;
+    for(int i = 0; i < 20000; ++i)
+    {
+      std::uint32_t a_bits = dist(gen);
+      const std::uint32_t b_bits = dist(gen);
+      if(i % 2 == 0)
+        a_bits &= 0x807fffffu; // clear the exponent: zero or subnormal
+
+      const float a = float_of(a_bits);
+      const float b = float_of(b_bits);
+      volatile float va = a;
+      volatile float vb = b;
+      const float expected = va / vb;
+
+      const ieee_floatt actual = divide(a, b);
+      if(std::isnan(expected))
+        REQUIRE(actual.is_NaN());
+      else
+        REQUIRE(bits_of(actual.to_float()) == bits_of(expected));
+    }
   }
 }
