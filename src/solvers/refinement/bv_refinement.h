@@ -37,6 +37,11 @@ private:
     /// operator: approximations with identical operand literals share one
     /// result, and equal operand values imply equal results (added lazily)
     bool refine_congruence = false;
+    /// With refine_congruence: also match commutative operations (integer
+    /// multiplication, floating-point addition and multiplication with a
+    /// constant rounding mode) whose operand values are swapped, and add the
+    /// crosswise lemma (a.op0 == b.op1 && a.op1 == b.op0) => a.result == b.result
+    bool refine_congruence_comm = false;
     /// Experiment only: start each approximation without the operands-zero
     /// under-approximation (as the dyadic fork does by default)
     bool refine_underapprox = true;
@@ -118,6 +123,7 @@ private:
   void freeze_lazy_constraints();
   approximationt &new_approximation(const exprt &expr, bvt &bv);
   bool add_congruence_lemmas();
+  bool add_congruence_lemmas_comm();
 
   // MEMBERS
 
@@ -146,6 +152,9 @@ private:
   std::set<std::pair<std::size_t, std::size_t>> congruence_pairs;
   std::size_t congruence_sharing_hits = 0;
   std::size_t congruence_lemmas = 0;
+  /// Pairs of approximations that already have a crosswise commutative lemma
+  std::set<std::pair<std::size_t, std::size_t>> congruence_comm_pairs;
+  std::size_t congruence_comm_lemmas = 0;
 
 protected:
   // use gui format

@@ -61,9 +61,14 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
                      << messaget::eom;
         log.statistics() << "Total iterations: " << iteration << messaget::eom;
         if(config_.refine_congruence)
+        {
           log.statistics() << "Congruence: sharing hits "
                            << congruence_sharing_hits << ", lazy lemmas "
                            << congruence_lemmas << messaget::eom;
+          if(config_.refine_congruence_comm)
+            log.statistics() << "Congruence: crosswise commutative lemmas "
+                             << congruence_comm_lemmas << messaget::eom;
+        }
         return resultt::D_SATISFIABLE;
       }
       else
@@ -80,9 +85,14 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
           << messaget::eom;
         log.statistics() << "Total iterations: " << iteration << messaget::eom;
         if(config_.refine_congruence)
+        {
           log.statistics() << "Congruence: sharing hits "
                            << congruence_sharing_hits << ", lazy lemmas "
                            << congruence_lemmas << messaget::eom;
+          if(config_.refine_congruence_comm)
+            log.statistics() << "Congruence: crosswise commutative lemmas "
+                             << congruence_comm_lemmas << messaget::eom;
+        }
         return resultt::D_UNSATISFIABLE;
       }
       else
@@ -156,6 +166,9 @@ void bv_refinementt::check_SAT()
 /// \return true if a constraint was added
 bool bv_refinementt::add_congruence_lemmas()
 {
+  if(config_.refine_congruence_comm)
+    return add_congruence_lemmas_comm();
+
   using value_keyt =
     std::tuple<irep_idt, typet, mp_integer, mp_integer, mp_integer>;
   std::map<value_keyt, approximationt *> representative;
@@ -191,6 +204,93 @@ bool bv_refinementt::add_congruence_lemmas()
     prop.l_set_to_true(prop.limplies(
       prop.land(operands_equal), bv_utils.equal(a.result_bv, b.result_bv)));
     ++congruence_lemmas;
+    added = true;
+  }
+
+  return added;
+}
+
+/// Variant of add_congruence_lemmas (--refine-congruence-comm) that also
+/// matches commutative operations with swapped operand values: integer
+/// multiplication and floating-point addition and multiplication with a
+/// constant rounding mode. Their key sorts the two operand values; the
+/// rounding mode stays in its slot. Besides the direct lemma
+/// (a.op0 == b.op0 && a.op1 == b.op1 [&& a.op2 == b.op2]) => a.res == b.res,
+/// this adds the crosswise lemma
+/// (a.op0 == b.op1 && a.op1 == b.op0 [&& a.op2 == b.op2]) => a.res == b.res
+/// when the model has the operand values swapped.
+/// \return true if a constraint was added
+bool bv_refinementt::add_congruence_lemmas_comm()
+{
+  using value_keyt =
+    std::tuple<irep_idt, typet, mp_integer, mp_integer, mp_integer>;
+  std::map<value_keyt, approximationt *> representative;
+  bool added = false;
+
+  for(approximationt &a : approximations)
+  {
+    const bool commutative =
+      (a.expr.id() == ID_mult && a.no_operands == 2) ||
+      ((a.expr.id() == ID_floatbv_plus || a.expr.id() == ID_floatbv_mult) &&
+       a.no_operands == 3 && bv_utilst::is_constant(a.op2_bv) &&
+       a.op2_value >= 0 && a.op2_value < 5);
+
+    const bool swap = commutative && a.op1_value < a.op0_value;
+    value_keyt key{
+      a.expr.id(),
+      a.expr.type(),
+      swap ? a.op1_value : a.op0_value,
+      a.no_operands >= 2 ? (swap ? a.op0_value : a.op1_value) : mp_integer(0),
+      a.no_operands >= 3 ? a.op2_value : mp_integer(0)};
+
+    const auto ins = representative.emplace(std::move(key), &a);
+    if(ins.second)
+      continue;
+
+    approximationt &b = *ins.first->second;
+    if(a.result_value == b.result_value)
+      continue;
+
+    const bool direct =
+      a.op0_value == b.op0_value &&
+      (a.no_operands < 2 || a.op1_value == b.op1_value);
+
+    bvt operands_equal;
+    if(direct)
+    {
+      if(!congruence_pairs.insert(std::minmax(a.id_nr, b.id_nr)).second)
+        continue;
+
+      operands_equal.push_back(bv_utils.equal(a.op0_bv, b.op0_bv));
+      if(a.no_operands >= 2)
+        operands_equal.push_back(bv_utils.equal(a.op1_bv, b.op1_bv));
+      if(a.no_operands >= 3)
+        operands_equal.push_back(bv_utils.equal(a.op2_bv, b.op2_bv));
+    }
+    else
+    {
+      // same key, not the direct case: only possible for commutative
+      // operations, whose operand values are swapped
+      INVARIANT(
+        commutative && a.no_operands >= 2 && a.op0_value == b.op1_value &&
+          a.op1_value == b.op0_value,
+        "crosswise match requires swapped operand values");
+
+      if(!congruence_comm_pairs.insert(std::minmax(a.id_nr, b.id_nr)).second)
+        continue;
+
+      operands_equal.push_back(bv_utils.equal(a.op0_bv, b.op1_bv));
+      operands_equal.push_back(bv_utils.equal(a.op1_bv, b.op0_bv));
+      if(a.no_operands >= 3)
+        operands_equal.push_back(bv_utils.equal(a.op2_bv, b.op2_bv));
+    }
+
+    prop.l_set_to_true(prop.limplies(
+      prop.land(operands_equal), bv_utils.equal(a.result_bv, b.result_bv)));
+    if(direct)
+      ++congruence_lemmas;
+    else
+      ++congruence_comm_lemmas;
     added = true;
   }
 

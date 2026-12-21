@@ -118,6 +118,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
   "(refine-congruence)"                                                        \
+  "(refine-congruence-comm)"                                                   \
   "(refine-no-underapprox)"                                                    \
   "(refine-one-shot-simplifier)"                                               \
   "(share-float-ops)"                                                          \
@@ -149,6 +150,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
   " {y--refine-congruence} \t with refinement: share and lazily equate "       \
   "approximations of the same operation on equal operands\n"                   \
+  " {y--refine-congruence-comm} \t with --refine-congruence: also equate "     \
+  "commutative operations (integer *, float + and *) on swapped operands "     \
+  "(experiment)\n"                                                             \
   " {y--refine-no-underapprox} \t with refinement: no initial "                \
   "under-approximation (experiment)\n"                                         \
   " {y--refine-one-shot-simplifier} \t with refinement: run the SAT "          \
