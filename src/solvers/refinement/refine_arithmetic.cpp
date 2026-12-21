@@ -14,6 +14,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <util/expr_util.h>
 #include <util/floatbv_expr.h>
 #include <util/ieee_float.h>
+#include <util/simplify_expr.h>
 #include <util/mathematical_expr.h>
 #include <util/ssa_expr.h>
 
@@ -1406,11 +1407,20 @@ void bv_refinementt::check_SAT(approximationt &a)
 
     const auto &float_op = to_ieee_float_op_expr(a.expr);
 
-    // get actual rounding mode
-    constant_exprt rounding_mode_expr =
-      to_constant_expr(get(float_op.rounding_mode()));
+    // Get the rounding mode of the model. Without simplification, get() may
+    // return an expression rather than a constant: then the rounding mode is
+    // treated as unknown, which leads to the exact circuit below.
+    const exprt rounding_mode_expr =
+      simplify_expr(get(float_op.rounding_mode()), ns);
+    const auto rounding_mode_value =
+      rounding_mode_expr.is_constant()
+        ? numeric_cast<mp_integer>(to_constant_expr(rounding_mode_expr))
+        : std::optional<mp_integer>{};
     const std::size_t rounding_mode_int =
-      numeric_cast_v<std::size_t>(rounding_mode_expr);
+      rounding_mode_value.has_value() && *rounding_mode_value >= 0 &&
+          *rounding_mode_value <= ieee_floatt::ROUND_TO_AWAY
+        ? numeric_cast_v<std::size_t>(*rounding_mode_value)
+        : ieee_floatt::ROUND_TO_AWAY + 1;
 
     // The rounding mode is an arbitrary integer, which may be outside the
     // range of valid rounding modes in the current model. Such a model can
