@@ -14,6 +14,9 @@ Author: Daniel Kroening, kroening@kroening.com
 // convert expression to boolean formula
 //
 
+#include <map>
+#include <tuple>
+
 #include <util/endianness_map.h>
 #include <util/expr.h>
 #include <util/mp_arith.h>
@@ -86,10 +89,21 @@ public:
     finish_eager_conversion_quantifiers();
     functions.finish_eager_conversion();
     SUB::finish_eager_conversion();
+    if(share_float_ops)
+      report_shared_ops();
   }
 
   enum class unbounded_arrayt { U_NONE, U_ALL, U_AUTO };
   unbounded_arrayt unbounded_array;
+
+  /// With --share-float-ops, reuse the circuit of an operation whose
+  /// operands are the same literals as those of one already converted, for
+  /// floating-point arithmetic, typecasts between bit-vector and float types,
+  /// and integer arithmetic (see is_shareable_op). Each of those circuits is
+  /// a function of its input literals, so this is sound; it recovers sharing
+  /// that the expression-keyed bv_cache misses when equal values reach an
+  /// operation through different SSA symbols.
+  bool share_float_ops = false;
 
   mp_integer get_value(const bvt &bv)
   {
@@ -137,6 +151,17 @@ protected:
 
   typedef std::unordered_map<const exprt, bvt, irep_hash> bv_cachet;
   bv_cachet bv_cache;
+
+  // see share_float_ops:
+  // (operation, result type, operand types, operand literals) -> result
+  using shared_op_keyt =
+    std::tuple<irep_idt, typet, std::vector<typet>, std::vector<bvt>>;
+  std::map<shared_op_keyt, bvt> shared_op_cache;
+  // per operation: (circuits reused, circuits built)
+  std::map<irep_idt, std::pair<std::size_t, std::size_t>> shared_op_stats;
+  bool is_shareable_op(const exprt &);
+  bvt convert_shared_op(const exprt &);
+  void report_shared_ops();
 
   bool type_conversion(
     const typet &src_type, const bvt &src,

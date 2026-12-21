@@ -117,6 +117,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(max-node-refinement):"                                                     \
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
+  "(share-float-ops)"                                                          \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -142,6 +143,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine} \t use refinement procedure (experimental)\n"                  \
   " {y--refine-arrays} \t use refinement for arrays only\n"                    \
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
+  " {y--share-float-ops} \t reuse the circuits of floating-point and "         \
+  "integer operations whose operands have identical literals\n"                \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

@@ -1,0 +1,16 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^\[main\.assertion\.1\] line \d+ assertion q1 == q2 \|\| c != 0: FAILURE$
+^\[main\.assertion\.2\] line \d+ assertion r1 == r2 \|\| c != 0: FAILURE$
+^VERIFICATION FAILED$
+^operations shared: 0 of 0 \(
+--
+^warning: ignoring
+--
+Integer division and remainder are reused only when the divisor has a bit that
+is constant true, i.e. it is provably non-zero. Here the divisor may be zero, so
+the operations are not candidates for sharing and both assertions must fail. If
+they shared a circuit, both assertions would wrongly succeed.
