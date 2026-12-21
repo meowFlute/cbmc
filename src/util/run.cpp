@@ -433,6 +433,9 @@ int run(
       if(stderr_fd != STDERR_FILENO)
         close(stderr_fd);
 
+      if(WIFSIGNALED(status))
+        return 128 + WTERMSIG(status); // as shells report it
+
       return WEXITSTATUS(status);
     }
   }
@@ -642,6 +645,9 @@ int run(
         close(stdout_fd);
       if(stderr_fd != STDERR_FILENO)
         close(stderr_fd);
+
+      if(WIFSIGNALED(status))
+        return 128 + WTERMSIG(status); // as shells report it
 
       return WEXITSTATUS(status);
     }

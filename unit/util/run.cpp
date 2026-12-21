@@ -60,3 +60,30 @@ SCENARIO("run() error reporting", "[core][util][run]")
     }
   }
 }
+
+#ifndef _WIN32
+SCENARIO("run() reports a child killed by a signal", "[core][util][run]")
+{
+  GIVEN("A command that kills itself with SIGKILL")
+  {
+    const int result =
+      run("sh", {"sh", "-c", "kill -9 $$"}, "", "/dev/null", "/dev/null");
+
+    THEN("run returns 128 plus the signal number, as shells do")
+    {
+      REQUIRE(result == 137);
+    }
+  }
+
+  GIVEN("A command exiting with a non-zero status")
+  {
+    const int result =
+      run("sh", {"sh", "-c", "exit 3"}, "", "/dev/null", "/dev/null");
+
+    THEN("run returns that status")
+    {
+      REQUIRE(result == 3);
+    }
+  }
+}
+#endif
