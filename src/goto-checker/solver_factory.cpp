@@ -367,6 +367,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_default()
     bv_pointers->unbounded_array = bv_pointerst::unbounded_arrayt::U_ALL;
 
   bv_pointers->share_float_ops = options.get_bool_option("share-float-ops");
+  bv_pointers->share_commutative = options.get_bool_option("share-commutative");
 
   set_decision_procedure_time_limit(*bv_pointers);
 
@@ -388,6 +389,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_dimacs()
     std::unique_ptr<boolbvt> bv_dimacs =
       std::make_unique<bv_dimacst>(ns, *prop, message_handler, std::cout);
     bv_dimacs->share_float_ops = options.get_bool_option("share-float-ops");
+    bv_dimacs->share_commutative = options.get_bool_option("share-commutative");
 
     return std::make_unique<solvert>(std::move(bv_dimacs), std::move(prop));
   }
@@ -397,6 +399,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_dimacs()
   std::unique_ptr<boolbvt> bv_dimacs =
     std::make_unique<bv_dimacst>(ns, *prop, message_handler, *outfile);
   bv_dimacs->share_float_ops = options.get_bool_option("share-float-ops");
+  bv_dimacs->share_commutative = options.get_bool_option("share-commutative");
 
   return std::make_unique<solvert>(
     std::move(bv_dimacs), std::move(prop), std::move(outfile));
@@ -814,6 +817,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("share-float-ops"))
     options.set_option("share-float-ops", true);
+
+  if(cmdline.isset("share-commutative"))
+    options.set_option("share-commutative", true);
 
   if(cmdline.isset("refine"))
   {

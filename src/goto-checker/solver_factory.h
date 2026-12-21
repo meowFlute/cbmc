@@ -121,6 +121,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-no-underapprox)"                                                    \
   "(refine-one-shot-simplifier)"                                               \
   "(share-float-ops)"                                                          \
+  "(share-commutative)"                                                        \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -146,15 +147,16 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine} \t use refinement procedure (experimental)\n"                  \
   " {y--refine-arrays} \t use refinement for arrays only\n"                    \
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
-  " {y--refine-congruence} \t with refinement: share and lazily equate "      \
-  "approximations of the same operation on equal operands\n"                  \
-  " {y--refine-no-underapprox} \t with refinement: no initial "               \
+  " {y--refine-congruence} \t with refinement: share and lazily equate "       \
+  "approximations of the same operation on equal operands\n"                   \
+  " {y--refine-no-underapprox} \t with refinement: no initial "                \
   "under-approximation (experiment)\n"                                         \
   " {y--refine-one-shot-simplifier} \t with refinement: run the SAT "          \
   "preprocessor only once (experiment)\n"                                      \
-  " {y--share-float-ops} \t eager solver: reuse float, typecast and integer " \
-  "circuits with identical operand literals, commutative operands in either " \
-  "order (experiment)\n"                                                       \
+  " {y--share-float-ops} \t eager solver: reuse float, typecast and integer "  \
+  "circuits with identical operand literals (experiment)\n"                    \
+  " {y--share-commutative} \t with --share-float-ops: also share commutative " \
+  "operations whose operands are permuted (experiment)\n"                      \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

@@ -103,10 +103,13 @@ public:
   /// and integer arithmetic (see is_shareable_op). Each of those circuits is
   /// a function of its input literals, so this is sound; it recovers sharing
   /// that the expression-keyed bv_cache misses when equal values reach an
-  /// operation through different SSA symbols. Operands of commutative
-  /// operations (integer + and *, float + and *) are sorted before the
-  /// lookup, so a*b and b*a share one circuit.
+  /// operation through different SSA symbols.
   bool share_float_ops = false;
+
+  /// Experiment (--share-commutative, needs share_float_ops): operands of
+  /// commutative operations (integer + and *, float + and *) are sorted
+  /// before the lookup, so a*b and b*a share one circuit.
+  bool share_commutative = false;
 
   mp_integer get_value(const bvt &bv)
   {

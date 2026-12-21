@@ -208,11 +208,12 @@ bvt boolbvt::convert_shared_op(const exprt &expr)
   for(const auto &op : expr.operands())
     operands.emplace_back(op.type(), convert_bv(op));
 
-  // Commutative operations: key on the sorted operands, so that a*b and b*a
-  // share one circuit. new_order records whether this operand order (the
+  // Commutative operations (only with --share-commutative): key on the sorted
+  // operands, so that a*b and b*a share one circuit. new_order records whether this operand order (the
   // v5 key) is new, to count the hits only the normalisation finds.
   bool new_order = false;
-  const std::size_t n_commutative = commutative_operands(expr);
+  const std::size_t n_commutative =
+    share_commutative ? commutative_operands(expr) : 0;
   if(n_commutative >= 2)
   {
     shared_op_keyt as_given{expr.id(), expr.type(), {}, {}};
@@ -269,11 +270,20 @@ void boolbvt::report_shared_ops()
     commuted += entry.second;
     commuted_detail << ' ' << entry.first << ' ' << entry.second;
   }
-  log.statistics() << "operations shared: " << hits << " of " << total
-                   << " (shared/total:" << detail.str() << ")"
-                   << "; found only by commutative normalisation: "
-                   << commuted << " (" << commuted_detail.str() << " )"
-                   << messaget::eom;
+  if(share_commutative)
+  {
+    log.statistics() << "operations shared: " << hits << " of " << total
+                     << " (shared/total:" << detail.str() << ")"
+                     << "; found only by commutative normalisation: "
+                     << commuted << " (" << commuted_detail.str() << " )"
+                     << messaget::eom;
+  }
+  else
+  {
+    log.statistics() << "operations shared: " << hits << " of " << total
+                     << " (shared/total:" << detail.str() << ")"
+                     << messaget::eom;
+  }
 }
 
 exprt boolbvt::handle(const exprt &expr)
