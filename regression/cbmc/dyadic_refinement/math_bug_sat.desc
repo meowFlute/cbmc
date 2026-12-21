@@ -1,0 +1,8 @@
+CORE
+math_bug_sat.c
+--refine-dyadic
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring

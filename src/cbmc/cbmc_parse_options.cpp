@@ -21,6 +21,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <goto-programs/if_conversion.h>
 #include <goto-programs/initialize_goto_model.h>
 #include <goto-programs/loop_ids.h>
+#include <goto-programs/lower_dyadic_math.h>
 #include <goto-programs/process_goto_program.h>
 #include <goto-programs/read_goto_binary.h>
 #include <goto-programs/remove_skip.h>
@@ -902,6 +903,9 @@ bool cbmc_parse_optionst::process_goto_program(
   // Remove inline assembler; this needs to happen before
   // adding the library.
   remove_asm(goto_model, log.get_message_handler());
+
+  if(options.get_bool_option("refine-dyadic"))
+    lower_dyadic_math(goto_model, log.get_message_handler());
 
   // add the library
   log.status() << "Adding CPROVER library (" << config.ansi_c.arch << ")"
