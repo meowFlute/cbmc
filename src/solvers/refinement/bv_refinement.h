@@ -40,6 +40,10 @@ private:
     /// get equal results (lemmas are added lazily). Commutative operations
     /// are also matched with swapped operands.
     bool refine_congruence = false;
+    /// For integer multiplication, division and remainder, add point lemmas
+    /// (like for floating-point operations, up to max_node_refinement of
+    /// them) before the exact circuit
+    bool refine_int_point = false;
   };
 public:
   struct infot:public configt

@@ -1,0 +1,11 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--refine-arithmetic --refine-congruence --refine-int-point --no-standard-checks
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring
+--
+Mutant of refine-congruence-int-crosswise: the congruence lemmas must not
+make the mutated products equal.

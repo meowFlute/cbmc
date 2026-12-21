@@ -1,0 +1,11 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--refine-arithmetic --refine-int-point --no-standard-checks
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+--
+^warning: ignoring
+--
+The identity q * y + r == x needs the exact multiplier and divider, which
+are added after max_node_refinement point lemmas.

@@ -118,6 +118,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
   "(refine-congruence)"                                                        \
+  "(refine-int-point)"                                                         \
   "(share-float-ops)"                                                          \
   "(share-commutative)"                                                        \
   "(outfile):"                                                                 \
@@ -149,6 +150,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "approximations of the same operation on the same operands, and require "    \
   "equal results for equal operands (also for commutative operations with "    \
   "swapped operands)\n"                                                        \
+  " {y--refine-int-point} \t with --refine-arithmetic: add point lemmas for "  \
+  "integer multiplication, division and remainder before the exact "           \
+  "circuit\n"                                                                  \
   " {y--share-float-ops} \t reuse the circuits of floating-point and "         \
   "integer operations whose operands have identical literals\n"                \
   " {y--share-commutative} \t with --share-float-ops: also share commutative " \

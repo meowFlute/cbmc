@@ -1,0 +1,14 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--refine-arithmetic --refine-congruence --refine-int-point --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^Congruence: sharing hits [0-9]+, lazy lemmas [1-9][0-9]*, crosswise commutative lemmas [1-9][0-9]*$
+--
+^warning: ignoring
+--
+The two products are matched on equal operand values in the same order (lazy
+lemma) and on swapped operand values (crosswise commutative lemma).
+Needs --refine-int-point: otherwise the exact multipliers are built in the
+first iteration and the lemmas cannot replace them.
