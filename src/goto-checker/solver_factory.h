@@ -123,6 +123,14 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-topo-taint)"                                                        \
   "(share-float-ops)"                                                          \
   "(share-commutative)"                                                        \
+  "(refine-dyadic)"                                                            \
+  "(dyadic-initial-bits):"                                                     \
+  "(dyadic-step-bits):"                                                        \
+  "(max-dyadic-splits):"                                                       \
+  "(dyadic-underapprox)"                                                       \
+  "(dyadic-libm-ulp):"                                                         \
+  "(no-dyadic-congruence)"                                                     \
+  "(no-dyadic-linear)"                                                         \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -164,6 +172,20 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "integer operations whose operands have identical literals\n"                \
   " {y--share-commutative} \t with --share-float-ops: also share commutative " \
   "operations whose operands are permuted\n"                                   \
+  " {y--refine-dyadic} \t adaptive dyadic/mantissa multi-resolution "          \
+  "refinement\n"                                                               \
+  " {y--dyadic-initial-bits} {un} \t initial MSB/mantissa prefix depth\n"      \
+  " {y--dyadic-step-bits} {un} \t MSB/mantissa bits added per dyadic split\n"  \
+  " {y--max-dyadic-splits} {un} \t max dyadic splits per operator before "     \
+  "circuit fallback\n"                                                         \
+  " {y--dyadic-underapprox} \t enable under-approximation clamping in dyadic " \
+  "refinement\n"                                                               \
+  " {y--dyadic-libm-ulp} {un} \t target libm ULP tolerance for non-sqrt "      \
+  "transcendentals (default 2, 0 for CR-libm)\n"                               \
+  " {y--no-dyadic-congruence} \t disable structural/commutative congruence "   \
+  "sharing in dyadic refinement (ablation)\n"                                  \
+  " {y--no-dyadic-linear} \t disable 1st-order piecewise-linear (M=2) "        \
+  "wavelet bounds in dyadic refinement (ablation)\n"                           \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

@@ -14,6 +14,7 @@ Author: Daniel Kroening, kroening@kroening.com
 #endif
 
 #include <limits>
+#include <type_traits>
 
 #include <util/invariant.h>
 #include <util/threeval.h>
@@ -254,7 +255,12 @@ propt::resultt satcheck_minisat2_baset<T>::do_prop_solve(const bvt &assumptions)
         alarm(time_limit_seconds);
     }
 
-    lbool solver_result = solver->solveLimited(solver_assumptions);
+    lbool solver_result;
+    if constexpr(std::is_same_v<T, Minisat::SimpSolver>)
+      solver_result =
+        solver->solveLimited(solver_assumptions, true, one_shot_simplifier);
+    else
+      solver_result = solver->solveLimited(solver_assumptions);
 
     if(old_handler != SIG_ERR)
     {
@@ -271,7 +277,13 @@ propt::resultt satcheck_minisat2_baset<T>::do_prop_solve(const bvt &assumptions)
                     << messaget::eom;
     }
 
-    lbool solver_result = solver->solve(solver_assumptions) ? l_True : l_False;
+    lbool solver_result;
+    if constexpr(std::is_same_v<T, Minisat::SimpSolver>)
+      solver_result =
+        solver->solve(solver_assumptions, true, one_shot_simplifier) ? l_True
+                                                                     : l_False;
+    else
+      solver_result = solver->solve(solver_assumptions) ? l_True : l_False;
 
 #endif
 

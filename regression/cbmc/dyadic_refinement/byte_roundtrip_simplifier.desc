@@ -1,0 +1,10 @@
+CORE
+byte_roundtrip_simplifier.c
+--refine-dyadic --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+with simplifier
+--
+^warning: ignoring
+without simplifier

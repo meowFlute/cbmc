@@ -1,0 +1,8 @@
+CORE
+split_mul_16_harness.c
+split_mul_16_a.c split_mul_16_b.c --refine-dyadic --function harness --unwind 17 --bounds-check --conversion-check --div-by-zero-check --float-overflow-check --nan-check --pointer-check --pointer-overflow-check --pointer-primitive-check --signed-overflow-check --undefined-shift-check --unsigned-overflow-check --unwinding-assertions
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+--
+^warning: ignoring

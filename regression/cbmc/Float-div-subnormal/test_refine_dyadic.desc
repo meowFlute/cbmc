@@ -1,0 +1,11 @@
+CORE
+main.c
+--refine-dyadic
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+--
+^warning: ignoring
+--
+Division with subnormal dividend under --refine-dyadic: the witness check
+and the interval bounds must round subnormal quotients exactly.

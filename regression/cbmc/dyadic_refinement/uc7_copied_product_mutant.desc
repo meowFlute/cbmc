@@ -1,0 +1,8 @@
+CORE
+uc7_copied_product_mutant.c
+--refine-dyadic --function harness
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring

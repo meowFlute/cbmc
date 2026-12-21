@@ -116,6 +116,13 @@ public:
   // an incremental solver may remove any variables that aren't frozen
   virtual void set_frozen(literalt) { }
 
+  /// Hint that preprocessing/simplification only needs to run on the first
+  /// solve call, freeing simplifier data structures afterward for fast
+  /// incremental refinement iterations.
+  virtual void set_one_shot_simplifier()
+  {
+  }
+
   // Resource limits:
   virtual void set_time_limit_seconds(uint32_t)
   {
