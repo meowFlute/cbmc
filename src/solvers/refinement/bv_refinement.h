@@ -45,6 +45,10 @@ private:
     /// Experiment only: start each approximation without the operands-zero
     /// under-approximation (as the dyadic fork does by default)
     bool refine_underapprox = true;
+    /// Experiment only: for integer multiplication, division and remainder
+    /// add point lemmas (like for floating-point operations, up to
+    /// max_node_refinement of them) before the exact circuit
+    bool refine_int_point = false;
     /// Experiment only: run the SAT preprocessor once, not before every
     /// refinement iteration (as the dyadic fork does)
     bool refine_one_shot_simplifier = false;

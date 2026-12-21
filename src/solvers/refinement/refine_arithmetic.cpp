@@ -278,13 +278,16 @@ void bv_refinementt::check_SAT(approximationt &a)
       a.expr.operands().size() == 2, "all (un)signedbv typed exprs are binary");
 
     // already full interpretation?
-    if(a.over_state>0)
+    // (--refine-int-point: only once the full circuit has been added)
+    if(config_.refine_int_point ? a.over_state == MAX_STATE : a.over_state > 0)
       return;
 
     bv_spect spec(type);
     bv_arithmetict o0(spec), o1(spec);
     o0.unpack(a.op0_value);
     o1.unpack(a.op1_value);
+    const mp_integer op0_pattern = o0.pack();
+    const mp_integer op1_pattern = o1.pack();
 
     // division by zero is never spurious
 
@@ -304,9 +307,31 @@ void bv_refinementt::check_SAT(approximationt &a)
     if(o0.pack()==a.result_value) // ok
       return;
 
-    if(a.over_state==0)
+    if(config_.refine_int_point && a.over_state < config_.max_node_refinement)
     {
-      // we give up right away and add the full interpretation
+      // --refine-int-point: first only exclude this point,
+      // (op0 == c0 && op1 == c1) => result == exact, with no multiplier gates
+      const std::size_t width = a.result_bv.size();
+      literalt op0_equal =
+        bv_utils.equal(a.op0_bv, bv_utilst::build_constant(op0_pattern, width));
+      literalt op1_equal =
+        bv_utils.equal(a.op1_bv, bv_utilst::build_constant(op1_pattern, width));
+      literalt result_equal = bv_utils.equal(
+        a.result_bv, bv_utilst::build_constant(o0.pack(), width));
+
+      prop.l_set_to_true(
+        prop.limplies(prop.land(op0_equal, op1_equal), result_equal));
+    }
+    else if(config_.refine_int_point || a.over_state == 0)
+    {
+      // we give up and add the full interpretation
+      // (--refine-int-point: after max_node_refinement point lemmas)
+      if(config_.refine_int_point)
+      {
+        a.over_assumptions.clear();
+        a.over_state = MAX_STATE;
+      }
+
       bvt r;
       if(a.expr.id()==ID_mult)
       {

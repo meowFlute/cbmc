@@ -119,6 +119,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arithmetic)"                                                        \
   "(refine-congruence)"                                                        \
   "(refine-congruence-comm)"                                                   \
+  "(refine-int-point)"                                                         \
   "(refine-no-underapprox)"                                                    \
   "(refine-one-shot-simplifier)"                                               \
   "(share-float-ops)"                                                          \
@@ -152,6 +153,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "approximations of the same operation on equal operands\n"                   \
   " {y--refine-congruence-comm} \t with --refine-congruence: also equate "     \
   "commutative operations (integer *, float + and *) on swapped operands "     \
+  "(experiment)\n"                                                             \
+  " {y--refine-int-point} \t with refinement: add point lemmas for integer "   \
+  "multiplication, division and remainder before the exact circuit "           \
   "(experiment)\n"                                                             \
   " {y--refine-no-underapprox} \t with refinement: no initial "                \
   "under-approximation (experiment)\n"                                         \
