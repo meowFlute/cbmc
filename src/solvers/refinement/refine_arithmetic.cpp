@@ -2392,8 +2392,16 @@ bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
         UNREACHABLE;
     }
 
+    // The exact circuits of floating-point operations are not functions of
+    // their operands if the rounding mode is not one of the five valid
+    // constants (they return a fresh bit), so such operations do not share
+    // a result.
+    const bool share_result =
+      config_.dyadic_congruence &&
+      (rm_bv.empty() || is_valid_constant_rounding_mode(rm_bv));
+
     approx_cache_keyt cache_key;
-    if(config_.dyadic_congruence)
+    if(share_result)
     {
       const auto to_lit_vec = [](const bvt &lits)
       {
@@ -2476,7 +2484,7 @@ bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
     prop.set_frozen(a.cell_active_lit);
     a.add_over_assumption(a.cell_active_lit);
 
-    if(config_.dyadic_congruence)
+    if(share_result)
     {
       approx_cache.emplace(
         std::move(cache_key), approx_cache_entryt{a.result_bv, a.id_nr});

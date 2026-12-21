@@ -1,0 +1,10 @@
+CORE
+rounding_mode_invalid.c
+--refine-dyadic --no-standard-checks
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring
+--
+The assertion only fails for a rounding mode that is not valid.
