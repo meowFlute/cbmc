@@ -1,0 +1,13 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --share-commutative --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^operations shared: [1-9][0-9]* of [0-9]+ \(.*found only by commutative normalisation: [0-9]+ \(
+--
+^warning: ignoring
+--
+With --share-float-ops --share-commutative, integer sums and products whose
+operands are the same literals in a different order share one circuit. The
+operands of integer + and * are sorted before the lookup.

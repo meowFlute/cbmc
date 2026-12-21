@@ -118,6 +118,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
   "(share-float-ops)"                                                          \
+  "(share-commutative)"                                                        \
   "(outfile):"                                                                 \
   "(dump-smt-formula):"                                                        \
   "(write-solver-stats-to):"
@@ -145,6 +146,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
   " {y--share-float-ops} \t reuse the circuits of floating-point and "         \
   "integer operations whose operands have identical literals\n"                \
+  " {y--share-commutative} \t with --share-float-ops: also share commutative " \
+  "operations whose operands are permuted\n"                                   \
   " {y--max-node-refinement} \t "                                              \
   "maximum refinement iterations for arithmetic expressions\n"                 \
   " {y--incremental-smt2-solver} {ucmd} \t "                                   \

@@ -1,0 +1,13 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^operations shared: 1 of 2 \(
+--
+^warning: ignoring
+commutative normalisation
+--
+Without --share-commutative, --share-float-ops keys the circuits on the
+operands in the order given, and does not report commutative normalisation.

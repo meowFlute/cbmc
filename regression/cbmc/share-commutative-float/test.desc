@@ -1,0 +1,17 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+main.c
+--share-float-ops --share-commutative --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^operations shared: 2 of 4 \(
+^.*found only by commutative normalisation: 2 \(
+--
+^warning: ignoring
+--
+With --share-float-ops --share-commutative, a+b and b+a, and a*b and b*a, on
+the same literals share one circuit, so the comparison holds bit for bit by
+construction. Without sharing, the solver has to prove the floating-point
+multiplier circuit symmetric, which takes far longer than a regression test
+should (see share-commutative-off for the same option without
+--share-commutative).

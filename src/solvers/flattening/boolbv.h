@@ -15,6 +15,7 @@ Author: Daniel Kroening, kroening@kroening.com
 //
 
 #include <map>
+#include <set>
 #include <tuple>
 
 #include <util/endianness_map.h>
@@ -105,6 +106,11 @@ public:
   /// operation through different SSA symbols.
   bool share_float_ops = false;
 
+  /// With --share-commutative (needs share_float_ops), the operands of
+  /// commutative operations (integer + and *, floating-point + and *) are
+  /// sorted before the lookup, so that a*b and b*a share one circuit.
+  bool share_commutative = false;
+
   mp_integer get_value(const bvt &bv)
   {
     return get_value(bv, 0, bv.size());
@@ -159,6 +165,10 @@ protected:
   std::map<shared_op_keyt, bvt> shared_op_cache;
   // per operation: (circuits reused, circuits built)
   std::map<irep_idt, std::pair<std::size_t, std::size_t>> shared_op_stats;
+  // commutative operations (see commutative_operands in boolbv.cpp): operand
+  // orders seen so far, and hits the order-sensitive key would have missed
+  std::set<shared_op_keyt> shared_op_orders_seen;
+  std::map<irep_idt, std::size_t> shared_op_commuted;
   bool is_shareable_op(const exprt &);
   bvt convert_shared_op(const exprt &);
   void report_shared_ops();
