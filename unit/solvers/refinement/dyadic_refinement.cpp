@@ -1667,3 +1667,156 @@ TEST_CASE(
     REQUIRE(!no_lin.linear.active);
   }
 }
+
+TEST_CASE(
+  "Host IEEE-754 division rounds subnormal dividends correctly",
+  "[core][solvers][refinement][dyadic]")
+{
+  // Exact (representable) value v in format spec.
+  const auto mk = [](const ieee_float_spect &spec, double v)
+  {
+    ieee_floatt x(
+      ieee_float_spect::double_precision(), ieee_floatt::ROUND_TO_EVEN);
+    x.from_double(v);
+    x.change_spec(spec);
+    ieee_floatt back = x;
+    back.change_spec(ieee_float_spect::double_precision());
+    REQUIRE(back.to_double() == v); // v is representable in spec
+    return static_cast<ieee_float_valuet>(x);
+  };
+
+  const auto div = [](
+                     const ieee_float_valuet &a,
+                     const ieee_float_valuet &b,
+                     ieee_floatt::rounding_modet rm)
+  { return ieee_float_eval_div(a, b, rm); };
+
+  const ieee_floatt::rounding_modet rne = ieee_floatt::ROUND_TO_EVEN;
+
+  SECTION("The cases of regression/cbmc/Float-div-subnormal")
+  {
+    const ieee_float_spect f32 = ieee_float_spect::single_precision();
+    const ieee_float_spect f64 = ieee_float_spect::double_precision();
+    const ieee_float_spect narrow(23, 4); // __CPROVER_floatbv[28][23]
+    const ieee_float_spect f2(2, 4);      // __CPROVER_floatbv[7][2]
+    const ieee_float_spect f8(8, 5);      // __CPROVER_floatbv[14][8]
+
+    struct caset
+    {
+      ieee_float_spect spec;
+      double a, b, expected;
+      ieee_floatt::rounding_modet rm;
+    };
+    const std::vector<caset> cases = {
+      {f32, 0x1p-149, 0x3p-149, 0x1.555556p-2, rne},
+      {f32, 0x7p-149, 0x4p-149, 0x1.cp+0, rne},
+      {f32, 0x1p-127, 2.0, 0x1p-128, rne},
+      {f32, 0x1p-149, 0x1.8p-126, 0x1.555556p-24, rne},
+      {narrow, 0x1p-29, 0x1p-6, 0x1p-23, rne},
+      {f2, 0x1p-8, 0x1.8p-6, 0x1.4p-3, rne},
+      {f8, 0x1p-22, 0x1.c6p-14, 0x1.21p-9, rne},
+      {f64, 0x1p-1074, 0x3p-1074, 0x1.5555555555555p-2, rne},
+      {f32,
+       0x1p-149,
+       0x1.8p-126,
+       0x1.555554p-24,
+       ieee_floatt::ROUND_TO_MINUS_INF}};
+
+    for(const auto &c : cases)
+    {
+      const ieee_float_valuet r = div(mk(c.spec, c.a), mk(c.spec, c.b), c.rm);
+      INFO("a=" << c.a << " b=" << c.b << " f=" << c.spec.f);
+      REQUIRE(r.pack() == mk(c.spec, c.expected).pack());
+    }
+  }
+
+  SECTION("Agrees with float_utilst::div across specials and rounding modes")
+  {
+    console_message_handlert message_handler;
+    message_handler.set_verbosity(0);
+
+    for(const ieee_float_spect &spec :
+        {ieee_float_spect(2, 4),
+         ieee_float_spect(8, 5),
+         ieee_float_spect::single_precision()})
+    {
+      const int bias = numeric_cast_v<int>(spec.bias());
+      const double min_sub = std::ldexp(1.0, -(int)spec.f - bias + 1);
+      const double min_normal = std::ldexp(1.0, -bias + 1);
+      std::vector<ieee_float_valuet> vals = {
+        mk(spec, 0.0),
+        mk(spec, -0.0),
+        mk(spec, 1.0),
+        mk(spec, -1.5),
+        mk(spec, 3.0),
+        mk(spec, min_sub),
+        mk(spec, -3 * min_sub),
+        mk(spec, min_normal),
+        mk(spec, -1.5 * min_normal),
+        mk(spec, min_normal - min_sub),
+        ieee_float_valuet::plus_infinity(spec),
+        ieee_float_valuet::minus_infinity(spec),
+        ieee_float_valuet::NaN(spec)};
+      vals.emplace_back(spec);
+      vals.back().make_fltmax();
+
+      for(const ieee_floatt::rounding_modet rm :
+          {ieee_floatt::ROUND_TO_EVEN,
+           ieee_floatt::ROUND_TO_MINUS_INF,
+           ieee_floatt::ROUND_TO_PLUS_INF,
+           ieee_floatt::ROUND_TO_ZERO})
+      {
+        for(const auto &a : vals)
+        {
+          for(const auto &b : vals)
+          {
+            satcheckt sat(message_handler);
+            float_utilst fu(sat);
+            fu.spec = spec;
+            fu.rounding_mode_bits.set(rm);
+            const bvt res_bv =
+              fu.div(fu.build_constant(a), fu.build_constant(b));
+            REQUIRE(sat.prop_solve() == propt::resultt::P_SATISFIABLE);
+            const ieee_float_valuet hw = fu.get(res_bv);
+            const ieee_float_valuet host = div(a, b, rm);
+            INFO(
+              "f=" << spec.f << " rm=" << static_cast<int>(rm) << " a=" << a
+                   << " b=" << b);
+            if(hw.is_NaN())
+              REQUIRE(host.is_NaN());
+            else
+              REQUIRE(host.pack() == hw.pack());
+          }
+        }
+      }
+    }
+  }
+
+  SECTION("Agrees with the host FPU on random binary32 operands")
+  {
+    std::mt19937 gen(4711);
+    std::uniform_int_distribution<std::uint32_t> bits;
+    const ieee_float_spect f32 = ieee_float_spect::single_precision();
+    for(int i = 0; i < 20000; ++i)
+    {
+      // Bias towards subnormal dividends: clear the exponent half the time.
+      std::uint32_t ua = bits(gen), ub = bits(gen);
+      if(i % 2 == 0)
+        ua &= 0x807fffffu;
+      if(i % 7 == 0)
+        ub &= 0x807fffffu;
+      ieee_float_valuet a(f32), b(f32);
+      a.unpack(ua);
+      b.unpack(ub);
+      const float hw = a.to_float() / b.to_float();
+      ieee_float_valuet expected(f32);
+      expected.from_float(hw);
+      const ieee_float_valuet host = div(a, b, rne);
+      INFO("a=" << a << " b=" << b);
+      if(expected.is_NaN())
+        REQUIRE(host.is_NaN());
+      else
+        REQUIRE(host.pack() == expected.pack());
+    }
+  }
+}

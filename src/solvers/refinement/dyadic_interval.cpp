@@ -314,6 +314,72 @@ bool float_boundt::excludes_unary_witness(
   return diff < linear.c_lo || diff > linear.c_hi;
 }
 
+ieee_float_valuet ieee_float_eval_div(
+  const ieee_float_valuet &lhs,
+  const ieee_float_valuet &rhs,
+  ieee_floatt::rounding_modet rm)
+{
+  PRECONDITION(lhs.spec == rhs.spec);
+  const ieee_float_spect &spec = lhs.spec;
+
+  if(
+    lhs.is_NaN() || rhs.is_NaN() || (lhs.is_zero() && rhs.is_zero()) ||
+    (lhs.is_infinity() && rhs.is_infinity()))
+  {
+    return ieee_float_valuet::NaN(spec);
+  }
+
+  const bool res_sign = lhs.get_sign() != rhs.get_sign();
+
+  if(rhs.is_zero() || lhs.is_infinity())
+  {
+    return res_sign ? ieee_float_valuet::minus_infinity(spec)
+                    : ieee_float_valuet::plus_infinity(spec);
+  }
+
+  if(lhs.is_zero() || rhs.is_infinity())
+  {
+    ieee_float_valuet z = ieee_float_valuet::zero(spec);
+    z.set_sign(res_sign);
+    return z;
+  }
+
+  // Both operands are finite and non-zero. get_fraction() is the integer
+  // significand m with value m * 2^(exponent - spec.f), where 1 <= m and
+  // m < 2^(spec.f + 1); subnormals have m < 2^spec.f.
+  mp_integer num = lhs.get_fraction();
+  const mp_integer den = rhs.get_fraction();
+  mp_integer exp = lhs.get_exponent() - rhs.get_exponent();
+
+  // Normalize a subnormal dividend so that the quotient has a fixed number of
+  // significant bits regardless of the dividend's leading zeros.
+  const mp_integer normal_min = power(2, spec.f);
+  while(num < normal_min)
+  {
+    num *= 2;
+    exp -= 1;
+  }
+
+  // With 2^spec.f <= num < 2^(spec.f + 1) and 1 <= den < 2^(spec.f + 1),
+  // num * 2^shift / den >= 2^(spec.f + 2): the quotient carries at least
+  // spec.f + 3 significant bits, i.e. the significand plus guard and round
+  // bits. Bit 0 then sits strictly below the round bit, so setting it when the
+  // remainder is non-zero records the sticky bit without changing guard or
+  // round; build() rounds the rest (including any subnormal shift).
+  const std::size_t shift = spec.f + 3;
+  num *= power(2, shift);
+  mp_integer q = num / den;
+  if(num % den != 0 && q % 2 == 0)
+    q += 1;
+
+  if(res_sign)
+    q.negate();
+
+  ieee_floatt res(spec, rm);
+  res.build(q, exp - mp_integer(shift));
+  return res;
+}
+
 ieee_float_valuet ieee_float_eval_fma(
   const ieee_float_valuet &a,
   const ieee_float_valuet &b,
@@ -843,7 +909,7 @@ float_boundt compute_float_op_bounds(
     else if(op_id == ID_floatbv_mult)
       res *= rhs;
     else if(op_id == ID_floatbv_div)
-      res /= rhs;
+      return ieee_float_eval_div(args[0], args[1], rm);
     else
       UNREACHABLE;
     return static_cast<ieee_float_valuet>(res);

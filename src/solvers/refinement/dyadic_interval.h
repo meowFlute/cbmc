@@ -169,6 +169,14 @@ ieee_float_valuet ieee_float_eval_fma(
   const ieee_float_valuet &c,
   ieee_floatt::rounding_modet rm);
 
+/// Exact host IEEE-754 division: round_rm(lhs / rhs). Unlike
+/// ieee_floatt::operator/=, this normalizes a subnormal dividend and keeps
+/// the remainder as a sticky bit, so subnormal quotients round correctly.
+ieee_float_valuet ieee_float_eval_div(
+  const ieee_float_valuet &lhs,
+  const ieee_float_valuet &rhs,
+  ieee_floatt::rounding_modet rm);
+
 /// Construct the IEEE-754 dyadic cell containing \p raw_value by fixing the
 /// top \p prefix_bits of its bit representation in [1, spec.width()].
 float_dyadic_cellt make_float_prefix_cell(

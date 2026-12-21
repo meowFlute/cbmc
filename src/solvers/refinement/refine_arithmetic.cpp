@@ -916,6 +916,13 @@ void bv_refinementt::check_SAT(approximationt &a)
         o2.unpack(a.op2_value);
         exact = ieee_float_eval_fma(o0, o1, o2, rounding_mode);
       }
+      else if(a.expr.id() == ID_floatbv_div)
+      {
+        ieee_float_valuet o0(spec), o1(spec);
+        o0.unpack(a.op0_value);
+        o1.unpack(a.op1_value);
+        exact = ieee_float_eval_div(o0, o1, rounding_mode);
+      }
       else
       {
         ieee_floatt o0(spec, rounding_mode), o1(spec, rounding_mode);
@@ -927,8 +934,6 @@ void bv_refinementt::check_SAT(approximationt &a)
           o0 -= o1;
         else if(a.expr.id() == ID_floatbv_mult)
           o0 *= o1;
-        else if(a.expr.id() == ID_floatbv_div)
-          o0 /= o1;
         else
           UNREACHABLE;
         exact = o0;
