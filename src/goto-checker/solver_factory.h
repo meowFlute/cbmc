@@ -120,6 +120,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-congruence)"                                                        \
   "(refine-int-point)"                                                         \
   "(refine-trivial-bypass)"                                                    \
+  "(refine-topo-taint)"                                                        \
   "(share-float-ops)"                                                          \
   "(share-commutative)"                                                        \
   "(outfile):"                                                                 \
@@ -156,6 +157,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "circuit\n"                                                                  \
   " {y--refine-trivial-bypass} \t with --refine-arithmetic: do not abstract "  \
   "floating-point operations with a trivial constant operand\n"                \
+  " {y--refine-topo-taint} \t with --refine-arithmetic: do not refine an "     \
+  "approximation in the iteration in which an approximation it depends on "    \
+  "was refined\n"                                                              \
   " {y--share-float-ops} \t reuse the circuits of floating-point and "         \
   "integer operations whose operands have identical literals\n"                \
   " {y--share-commutative} \t with --share-float-ops: also share commutative " \

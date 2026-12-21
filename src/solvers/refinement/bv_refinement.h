@@ -48,6 +48,10 @@ private:
     /// operand (0, infinity, NaN, or an exact power of two where that makes
     /// the operation exact)
     bool refine_trivial_bypass = false;
+    /// In each refinement iteration, do not refine an approximation that has
+    /// an operand which is the result of an approximation refined earlier in
+    /// the same iteration
+    bool refine_topo_taint = false;
   };
 public:
   struct infot:public configt
@@ -125,6 +129,7 @@ private:
   bool shares_result(const exprt &expr);
   bool add_congruence_lemmas();
   void report_congruence();
+  void check_SAT_topo_taint();
 
   // MEMBERS
 
@@ -166,6 +171,11 @@ private:
   std::size_t congruence_sharing_hits = 0;
   std::size_t congruence_lemmas = 0;
   std::size_t congruence_comm_lemmas = 0;
+  /// --refine-topo-taint: for each approximation (by id) the approximations
+  /// one of whose operands is its result, for the first
+  /// topo_dependencies_computed approximations
+  std::vector<std::vector<std::size_t>> topo_dependencies;
+  std::size_t topo_dependencies_computed = 0;
 
 protected:
   // use gui format
