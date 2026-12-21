@@ -119,6 +119,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arithmetic)"                                                        \
   "(refine-congruence)"                                                        \
   "(refine-int-point)"                                                         \
+  "(refine-trivial-bypass)"                                                    \
   "(share-float-ops)"                                                          \
   "(share-commutative)"                                                        \
   "(outfile):"                                                                 \
@@ -153,6 +154,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine-int-point} \t with --refine-arithmetic: add point lemmas for "  \
   "integer multiplication, division and remainder before the exact "           \
   "circuit\n"                                                                  \
+  " {y--refine-trivial-bypass} \t with --refine-arithmetic: do not abstract "  \
+  "floating-point operations with a trivial constant operand\n"                \
   " {y--share-float-ops} \t reuse the circuits of floating-point and "         \
   "integer operations whose operands have identical literals\n"                \
   " {y--share-commutative} \t with --share-float-ops: also share commutative " \

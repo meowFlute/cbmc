@@ -438,6 +438,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
   info.refine_arithmetic = options.get_bool_option("refine-arithmetic");
   info.refine_congruence = options.get_bool_option("refine-congruence");
   info.refine_int_point = options.get_bool_option("refine-int-point");
+  info.refine_trivial_bypass = options.get_bool_option("refine-trivial-bypass");
   info.message_handler = &message_handler;
 
   std::unique_ptr<boolbvt> decision_procedure =
@@ -809,6 +810,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("refine-int-point"))
     options.set_option("refine-int-point", true);
+
+  if(cmdline.isset("refine-trivial-bypass"))
+    options.set_option("refine-trivial-bypass", true);
 
   if(cmdline.isset("share-float-ops"))
     options.set_option("share-float-ops", true);

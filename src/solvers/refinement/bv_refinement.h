@@ -44,6 +44,10 @@ private:
     /// (like for floating-point operations, up to max_node_refinement of
     /// them) before the exact circuit
     bool refine_int_point = false;
+    /// Do not abstract floating-point operations with a trivial constant
+    /// operand (0, infinity, NaN, or an exact power of two where that makes
+    /// the operation exact)
+    bool refine_trivial_bypass = false;
   };
 public:
   struct infot:public configt

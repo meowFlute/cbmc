@@ -22,6 +22,29 @@ Author: Daniel Kroening, kroening@kroening.com
 #define MAX_INTEGER_UNDERAPPROX 3
 #define MAX_FLOAT_UNDERAPPROX 10
 
+namespace
+{
+bool is_exact_power_of_two_float(const ieee_float_valuet &v)
+{
+  return v.is_normal() && v.get_fraction() == power(2, v.spec.f);
+}
+
+/// A floating-point constant for which an operation is cheap to bit-blast
+/// exactly: NaN, infinity or zero, and, if \p allow_pow2, an exact power of
+/// two (for example 1.0).
+bool is_trivial_float_const(const exprt &e, bool allow_pow2)
+{
+  if(!e.is_constant() || e.type().id() != ID_floatbv)
+    return false;
+
+  const ieee_float_valuet v(to_constant_expr(e));
+  if(v.is_NaN() || v.is_infinity() || v.is_zero())
+    return true;
+
+  return allow_pow2 && is_exact_power_of_two_float(v);
+}
+} // namespace
+
 void bv_refinementt::approximationt::add_over_assumption(literalt l)
 {
   // if it's a constant already, give up
@@ -43,6 +66,35 @@ bvt bv_refinementt::convert_floatbv_op(const ieee_float_op_exprt &expr)
 
   if(expr.type().id() != ID_floatbv)
     return SUB::convert_floatbv_op(expr);
+
+  if(config_.refine_trivial_bypass)
+  {
+    // multiplication/division by a power of two (or by zero, infinity, NaN)
+    // and addition/subtraction of zero (or infinity, NaN) are exact and
+    // cheap: no abstraction
+    const irep_idt &id = expr.id();
+    if(id == ID_floatbv_mult)
+    {
+      if(
+        is_trivial_float_const(expr.lhs(), true) ||
+        is_trivial_float_const(expr.rhs(), true))
+        return SUB::convert_floatbv_op(expr);
+    }
+    else if(id == ID_floatbv_div)
+    {
+      if(
+        is_trivial_float_const(expr.lhs(), false) ||
+        is_trivial_float_const(expr.rhs(), true))
+        return SUB::convert_floatbv_op(expr);
+    }
+    else if(id == ID_floatbv_plus || id == ID_floatbv_minus)
+    {
+      if(
+        is_trivial_float_const(expr.lhs(), false) ||
+        is_trivial_float_const(expr.rhs(), false))
+        return SUB::convert_floatbv_op(expr);
+    }
+  }
 
   bvt bv;
   add_approximation(expr, bv);
