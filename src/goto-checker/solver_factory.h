@@ -120,6 +120,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-congruence)"                                                        \
   "(refine-congruence-comm)"                                                   \
   "(refine-int-point)"                                                         \
+  "(refine-trivial-bypass)"                                                    \
   "(refine-no-underapprox)"                                                    \
   "(refine-one-shot-simplifier)"                                               \
   "(share-float-ops)"                                                          \
@@ -157,6 +158,8 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine-int-point} \t with refinement: add point lemmas for integer "   \
   "multiplication, division and remainder before the exact circuit "           \
   "(experiment)\n"                                                             \
+  " {y--refine-trivial-bypass} \t with refinement: do not abstract "           \
+  "floating-point operations with a trivial constant operand (experiment)\n"   \
   " {y--refine-no-underapprox} \t with refinement: no initial "                \
   "under-approximation (experiment)\n"                                         \
   " {y--refine-one-shot-simplifier} \t with refinement: run the SAT "          \

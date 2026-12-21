@@ -49,6 +49,9 @@ private:
     /// add point lemmas (like for floating-point operations, up to
     /// max_node_refinement of them) before the exact circuit
     bool refine_int_point = false;
+    /// Experiment only: no abstraction of floating-point operations with a
+    /// trivial constant operand (0, infinity, NaN, power of two where exact)
+    bool refine_trivial_bypass = false;
     /// Experiment only: run the SAT preprocessor once, not before every
     /// refinement iteration (as the dyadic fork does)
     bool refine_one_shot_simplifier = false;
