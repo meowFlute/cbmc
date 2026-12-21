@@ -1671,9 +1671,11 @@ void float_bvt::round_exponent(
 
 #if 1
     // Directed rounding modes round overflow to the maximum normal
-    // depending on the particular mode and the sign
+    // depending on the particular mode and the sign. Both round-to-nearest
+    // modes (ties to even, ties away from zero) round overflow to infinity.
     const or_exprt overflow_to_inf(
-      rounding_mode_bits.round_to_even,
+      or_exprt(
+        rounding_mode_bits.round_to_even, rounding_mode_bits.round_to_away),
       or_exprt(
         and_exprt(rounding_mode_bits.round_to_plus_inf, not_exprt(result.sign)),
         and_exprt(rounding_mode_bits.round_to_minus_inf, result.sign)));

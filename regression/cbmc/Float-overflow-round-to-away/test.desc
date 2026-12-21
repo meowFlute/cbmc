@@ -1,0 +1,11 @@
+CORE
+main.c
+
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+--
+^warning: ignoring
+--
+Overflow under ROUND_TO_AWAY must give infinity (bit-blasted float_utilst and
+float_bvt paths); constant folding by ieee_floatt already does.
