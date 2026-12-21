@@ -1,0 +1,11 @@
+CORE
+lazy_comm_int_mutant.c
+--refine-dyadic --no-dyadic-lazy-congruence --no-dyadic-lazy-commutative --no-standard-checks
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring
+--
+Both kinds of witness-driven congruence lemma switched off: the mutant of
+lazy_comm_int.c still fails.

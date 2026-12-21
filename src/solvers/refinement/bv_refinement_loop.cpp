@@ -12,10 +12,15 @@ Author: Daniel Kroening, kroening@kroening.com
 #include <util/bitvector_types.h>
 #include <util/bv_arithmetic.h>
 #include <util/ieee_float.h>
+#include <util/mathematical_expr.h>
+#include <util/ssa_expr.h>
+#include <util/std_expr.h>
 #include <util/xml.h>
 
 #include <algorithm>
+#include <map>
 #include <tuple>
+#include <utility>
 
 bv_refinementt::bv_refinementt(const infot &info)
   : bv_pointerst(*info.ns, *info.prop, *info.message_handler),
@@ -290,6 +295,17 @@ void bv_refinementt::check_SAT()
     return;
   }
 
+  // Witness-driven functional consistency: on equivalence (miter) problems
+  // it removes the spurious divergence between two copies of the same
+  // operation whose operands are equal but sit on different literals (e.g.
+  // behind two independently encoded muxes), which the structural
+  // approx_cache cannot see. It runs alongside the dyadic refinement below,
+  // not instead of it: a witness can make unrelated operations coincide on
+  // their operands, and those (valid but useless) lemmas must not starve the
+  // splits that make real progress.
+  const bool lazy_progress =
+    config_.dyadic_lazy_congruence && add_lazy_congruence_lemmas();
+
   if(topo_order.size() != approximations.size())
     rebuild_topo_order();
 
@@ -333,6 +349,181 @@ void bv_refinementt::check_SAT()
     for(approximationt *a : topo_order)
       check_SAT(*a);
   }
+
+  progress = progress || lazy_progress;
+}
+
+bool bv_refinementt::add_lazy_congruence_lemmas()
+{
+  // Every approximated operator is a deterministic function of its operand
+  // bits (and rounding mode): IEEE-754 arithmetic as encoded by float_utilst,
+  // integer mult/div/mod, and the <math.h> functions of a fixed libm. So if
+  // two approximations of the same operator see equal operands, their results
+  // must be equal. The structural approx_cache enforces this when the operand
+  // literals are identical; here we enforce it lazily, by value, for pairs
+  // that a SAT witness shows disagreeing:
+  //   (ops_a == ops_b && rm_a == rm_b) => res_a == res_b
+  // The exact circuits are not functions of their operands in two cases, so
+  // there is no lemma for them: a floating-point operation with a rounding
+  // mode outside 0, ..., 4 (the circuit returns unconstrained bits), and
+  // integer / and % with divisor zero (the result is unconstrained). The
+  // rounding mode is therefore fixed to its value in the witness, and the
+  // divisor required to be non-zero, in the premise.
+  struct keyt
+  {
+    irep_idt tag;
+    irep_idt type_id;
+    std::size_t width = 0;
+    mp_integer rm;
+    std::vector<mp_integer> ops;
+
+    bool operator<(const keyt &other) const
+    {
+      if(tag != other.tag)
+        return tag < other.tag;
+      if(type_id != other.type_id)
+        return type_id < other.type_id;
+      if(width != other.width)
+        return width < other.width;
+      if(rm != other.rm)
+        return rm < other.rm;
+      return ops < other.ops;
+    }
+  };
+
+  std::map<keyt, approximationt *> representative;
+  bool added = false;
+
+  for(approximationt &a : approximations)
+  {
+    const bool is_division = a.expr.id() == ID_div || a.expr.id() == ID_mod;
+    if(
+      !a.rm_bv.empty() &&
+      (a.rm_value < 0 || a.rm_value > ieee_floatt::ROUND_TO_AWAY))
+    {
+      continue;
+    }
+    if(is_division && a.op1_value == 0)
+      continue;
+
+    keyt key;
+    if(a.expr.id() == ID_function_application)
+    {
+      const exprt &fn = to_function_application_expr(a.expr).function();
+      key.tag = is_ssa_expr(fn) ? to_ssa_expr(fn).get_original_name()
+                                : to_symbol_expr(fn).get_identifier();
+    }
+    else
+      key.tag = a.expr.id();
+    key.type_id = a.expr.type().id();
+    key.width = a.result_bv.size();
+    key.rm = a.rm_bv.empty() ? mp_integer(0) : a.rm_value;
+    key.ops.push_back(a.op0_value);
+    if(a.no_operands >= 2)
+      key.ops.push_back(a.op1_value);
+    if(a.no_operands >= 3)
+      key.ops.push_back(a.op2_value);
+    // Key commutative operators by the unordered pair of operand values, so
+    // that x*y and y'*x' collide when the witness has x == x' and y == y'.
+    const bool commutative = is_lazy_commutative(a);
+    if(commutative && key.ops[1] < key.ops[0])
+      std::swap(key.ops[0], key.ops[1]);
+
+    const auto ins = representative.emplace(std::move(key), &a);
+    if(ins.second)
+      continue;
+
+    approximationt &b = *ins.first->second;
+    if(b.result_value == a.result_value)
+      continue;
+
+    // Both a and b are commutative here iff one of them is: the key fixes
+    // tag, type and width. If the values match in order, the lemma for the
+    // same operand order is violated by this witness; otherwise (sorted keys
+    // equal, so necessarily a.op0 == b.op1 and a.op1 == b.op0) only the
+    // crosswise lemma is. The two kinds of lemma are de-duplicated
+    // separately, so a pair that already got one can still get the other
+    // when a later witness needs it; each emitted lemma is falsified by the
+    // current witness, so the refinement loop makes progress.
+    const bool crosswise = commutative && !(a.op0_value == b.op0_value &&
+                                            a.op1_value == b.op1_value);
+    const auto pair = congruence_pair_key(a, b);
+    if(crosswise)
+    {
+      if(!lazy_commutative_pairs.insert(pair).second)
+        continue;
+    }
+    else if(!lazy_congruence_pairs.insert(pair).second)
+      continue;
+
+    bvt same;
+    if(crosswise)
+    {
+      same.push_back(bv_utils.equal(a.op0_bv, b.op1_bv));
+      same.push_back(bv_utils.equal(a.op1_bv, b.op0_bv));
+    }
+    else
+    {
+      for(std::size_t idx = 0; idx < a.no_operands; ++idx)
+        same.push_back(bv_utils.equal(a.operand_bv(idx), b.operand_bv(idx)));
+    }
+    if(!a.rm_bv.empty() && !b.rm_bv.empty())
+    {
+      same.push_back(bv_utils.equal(a.rm_bv, b.rm_bv));
+      if(!bv_utilst::is_constant(a.rm_bv))
+      {
+        same.push_back(bv_utils.equal(
+          a.rm_bv, bv_utils.build_constant(a.rm_value, a.rm_bv.size())));
+      }
+    }
+    if(is_division)
+      same.push_back(!bv_utils.is_zero(a.op1_bv));
+
+    prop.l_set_to_true(prop.limplies(
+      prop.land(same), bv_utils.equal(a.result_bv, b.result_bv)));
+    if(crosswise)
+      lazy_commutative_lemmas++;
+    else
+      lazy_congruence_lemmas++;
+    added = true;
+    log.debug() << "Lazy congruence lemma " << a.id_nr << "/"
+                << ins.first->first.tag << " ~ " << b.id_nr << messaget::eom;
+  }
+
+  return added;
+}
+
+/// Whether the witness-driven congruence of \p a may treat its first two
+/// operands as an unordered pair.
+///
+/// Soundness: integer multiplication and addition are commutative functions
+/// of the operand bit vectors (both operands have the result's type). IEEE-754
+/// multiplication and addition under a fixed valid rounding mode are
+/// commutative, and CBMC's float_utilst encoding is symmetric field by field:
+/// sign is an XOR, exponents are added, significands multiplied/aligned by
+/// commutative circuits (for addition the operands are first ordered by
+/// magnitude), and the NaN/infinity/zero special cases are symmetric
+/// predicates. The structural approx_cache already relies on the same fact.
+/// Float operations whose rounding mode value in the witness is not one of
+/// the five valid modes 0..4 are excluded. Minus, division, modulo, shifts
+/// and libm functions are never treated as commutative.
+bool bv_refinementt::is_lazy_commutative(const approximationt &a) const
+{
+  if(!config_.dyadic_lazy_commutative || a.no_operands != 2)
+    return false;
+  if(a.op0_bv.size() != a.op1_bv.size())
+    return false;
+
+  const irep_idt &id = a.expr.id();
+  const irep_idt &type_id = a.expr.type().id();
+  if(id == ID_mult || id == ID_plus)
+    return type_id == ID_signedbv || type_id == ID_unsignedbv;
+  if(id == ID_floatbv_mult || id == ID_floatbv_plus)
+  {
+    return type_id == ID_floatbv && !a.rm_bv.empty() && a.rm_value >= 0 &&
+           a.rm_value <= ieee_floatt::ROUND_TO_AWAY;
+  }
+  return false;
 }
 
 /// --refine-topo-taint: check the approximations in creation order, but skip
@@ -591,5 +782,12 @@ void bv_refinementt::log_dyadic_statistics() const
                    << ", max_depth=" << max_depth
                    << ", pure_dyadic=" << pure_dyadic_ops
                    << ", circuit_fallback=" << fallback_ops
-                   << ", congruence_hits=" << congruence_hits << messaget::eom;
+                   << ", congruence_hits=" << congruence_hits
+                   << ", lazy_congruence_lemmas=" << lazy_congruence_lemmas;
+  if(config_.dyadic_lazy_commutative)
+  {
+    log.statistics() << ", lazy_commutative_lemmas="
+                     << lazy_commutative_lemmas;
+  }
+  log.statistics() << messaget::eom;
 }

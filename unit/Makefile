@@ -114,6 +114,7 @@ SRC += analyses/ai/ai.cpp \
        solvers/floatbv/fmul_symmetry.cpp \
        solvers/floatbv/round_to_integral.cpp \
        solvers/prop/bdd_expr.cpp \
+       solvers/refinement/dyadic_lazy_commutative.cpp \
        solvers/refinement/dyadic_refinement.cpp \
        solvers/sat/external_sat.cpp \
        solvers/sat/satcheck_cadical.cpp \

@@ -1,0 +1,13 @@
+CORE
+lazy_comm_int_mutant.c
+--refine-dyadic --no-dyadic-lazy-commutative --no-standard-checks --verbosity 8
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+^Dyadic MRA ops: .*lazy_congruence_lemmas=
+--
+^warning: ignoring
+lazy_commutative_lemmas
+--
+With --no-dyadic-lazy-commutative the statistics line has no count of crosswise
+lemmas.
