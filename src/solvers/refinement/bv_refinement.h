@@ -52,6 +52,10 @@ private:
     /// Experiment only: no abstraction of floating-point operations with a
     /// trivial constant operand (0, infinity, NaN, power of two where exact)
     bool refine_trivial_bypass = false;
+    /// Experiment only: in each refinement iteration, first refine only the
+    /// approximations that do not depend on an approximation refined in the
+    /// same iteration
+    bool refine_topo_taint = false;
     /// Experiment only: run the SAT preprocessor once, not before every
     /// refinement iteration (as the dyadic fork does)
     bool refine_one_shot_simplifier = false;
@@ -131,6 +135,7 @@ private:
   approximationt &new_approximation(const exprt &expr, bvt &bv);
   bool add_congruence_lemmas();
   bool add_congruence_lemmas_comm();
+  void check_SAT_topo_taint();
 
   // MEMBERS
 
@@ -162,6 +167,11 @@ private:
   /// Pairs of approximations that already have a crosswise commutative lemma
   std::set<std::pair<std::size_t, std::size_t>> congruence_comm_pairs;
   std::size_t congruence_comm_lemmas = 0;
+  /// --refine-topo-taint: for each approximation (by id) the approximations
+  /// one of whose operands is its result, for the first
+  /// topo_dependencies_computed approximations
+  std::vector<std::vector<std::size_t>> topo_dependencies;
+  std::size_t topo_dependencies_computed = 0;
 
 protected:
   // use gui format

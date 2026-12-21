@@ -153,8 +153,78 @@ void bv_refinementt::check_SAT()
   if(config_.refine_congruence && add_congruence_lemmas())
     progress = true;
 
+  if(config_.refine_topo_taint)
+  {
+    check_SAT_topo_taint();
+    return;
+  }
+
   for(approximationt &approximation : this->approximations)
     check_SAT(approximation);
+}
+
+/// --refine-topo-taint: check the approximations in creation order, but skip
+/// those with an operand that is the result of an approximation refined
+/// earlier in this iteration: the model value of that operand is about to
+/// change. Skipped approximations are checked again in the next iteration.
+/// If nothing is refined, nothing is skipped, so the iteration checks every
+/// approximation, as without the option.
+void bv_refinementt::check_SAT_topo_taint()
+{
+  // approximations are only ever appended, in increasing id order
+  if(topo_dependencies_computed != approximations.size())
+  {
+    std::map<std::vector<unsigned>, std::size_t> result_owner;
+    for(const approximationt &a : approximations)
+    {
+      std::vector<unsigned> lits;
+      for(const literalt &l : a.result_bv)
+        lits.push_back(l.get());
+      result_owner.emplace(std::move(lits), a.id_nr);
+    }
+
+    topo_dependencies.assign(approximations.size(), {});
+    for(const approximationt &a : approximations)
+    {
+      const bvt *const operands[] = {&a.op0_bv, &a.op1_bv, &a.op2_bv};
+      for(std::size_t i = 0; i < a.no_operands && i < 3; ++i)
+      {
+        std::vector<unsigned> lits;
+        for(const literalt &l : *operands[i])
+          lits.push_back(l.get());
+        const auto owner = result_owner.find(lits);
+        if(owner != result_owner.end() && owner->second != a.id_nr)
+          topo_dependencies[a.id_nr].push_back(owner->second);
+      }
+    }
+    topo_dependencies_computed = approximations.size();
+  }
+
+  const bool progress_before = progress;
+  std::vector<bool> refined(approximations.size(), false);
+  bool refined_any = false;
+
+  for(approximationt &a : approximations)
+  {
+    const auto &dependencies = topo_dependencies[a.id_nr];
+    if(std::any_of(
+         dependencies.begin(), dependencies.end(), [&refined](std::size_t d) {
+           return refined[d];
+         }))
+    {
+      continue;
+    }
+
+    progress = false;
+    check_SAT(a);
+    if(progress)
+    {
+      refined[a.id_nr] = true;
+      refined_any = true;
+    }
+  }
+
+  progress = progress_before || refined_any;
 }
 
 /// Lazy Ackermann expansion: for every pair of approximations of the same

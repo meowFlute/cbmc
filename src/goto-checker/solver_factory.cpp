@@ -442,6 +442,7 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
   info.refine_underapprox = !options.get_bool_option("refine-no-underapprox");
   info.refine_int_point = options.get_bool_option("refine-int-point");
   info.refine_trivial_bypass = options.get_bool_option("refine-trivial-bypass");
+  info.refine_topo_taint = options.get_bool_option("refine-topo-taint");
   info.refine_one_shot_simplifier =
     options.get_bool_option("refine-one-shot-simplifier");
   info.message_handler = &message_handler;
@@ -821,6 +822,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("refine-trivial-bypass"))
     options.set_option("refine-trivial-bypass", true);
+
+  if(cmdline.isset("refine-topo-taint"))
+    options.set_option("refine-topo-taint", true);
 
   if(cmdline.isset("refine-no-underapprox"))
     options.set_option("refine-no-underapprox", true);

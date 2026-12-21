@@ -121,6 +121,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-congruence-comm)"                                                   \
   "(refine-int-point)"                                                         \
   "(refine-trivial-bypass)"                                                    \
+  "(refine-topo-taint)"                                                        \
   "(refine-no-underapprox)"                                                    \
   "(refine-one-shot-simplifier)"                                               \
   "(share-float-ops)"                                                          \
@@ -160,6 +161,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(experiment)\n"                                                             \
   " {y--refine-trivial-bypass} \t with refinement: do not abstract "           \
   "floating-point operations with a trivial constant operand (experiment)\n"   \
+  " {y--refine-topo-taint} \t with refinement: do not refine an "              \
+  "approximation in the iteration in which an approximation it depends on "    \
+  "was refined (experiment)\n"                                                 \
   " {y--refine-no-underapprox} \t with refinement: no initial "                \
   "under-approximation (experiment)\n"                                         \
   " {y--refine-one-shot-simplifier} \t with refinement: run the SAT "          \
