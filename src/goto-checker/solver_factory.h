@@ -118,6 +118,7 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   "(refine-arrays)"                                                            \
   "(refine-arithmetic)"                                                        \
   "(refine-congruence)"                                                        \
+  "(refine-congruence-comm)"                                                   \
   "(refine-int-point)"                                                         \
   "(refine-trivial-bypass)"                                                    \
   "(refine-topo-taint)"                                                        \
@@ -160,8 +161,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options);
   " {y--refine-arithmetic} \t refinement of arithmetic expressions only\n"     \
   " {y--refine-congruence} \t with --refine-arithmetic: share the "            \
   "approximations of the same operation on the same operands, and require "    \
-  "equal results for equal operands (also for commutative operations with "    \
-  "swapped operands)\n"                                                        \
+  "equal results for equal operands\n"                                         \
+  " {y--refine-congruence-comm} \t with --refine-congruence: also equate "     \
+  "commutative operations (integer *, float + and *) on swapped operands\n"    \
   " {y--refine-int-point} \t with --refine-arithmetic: add point lemmas for "  \
   "integer multiplication, division and remainder before the exact "           \
   "circuit\n"                                                                  \

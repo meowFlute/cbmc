@@ -48,8 +48,7 @@ decision_proceduret::resultt bv_refinementt::dec_solve(const exprt &assumption)
 
   log.debug() << "Solving with " << prop.solver_text() << messaget::eom;
 
-  const bool has_assumption =
-    config_.refine_dyadic && assumption.is_not_nil();
+  const bool has_assumption = config_.refine_dyadic && assumption.is_not_nil();
   if(has_assumption)
     push({assumption});
 
@@ -614,10 +613,10 @@ void bv_refinementt::report_congruence()
 /// - integer / and % with divisor zero: the premise requires a non-zero
 ///   divisor, and there is no lemma if the model has a zero divisor.
 ///
-/// For the commutative operations (integer multiplication, floating-point
-/// addition and multiplication with a constant rounding mode) the pairs are
-/// matched on the sorted operand values. Besides the lemma for the same
-/// operand order
+/// With --refine-congruence-comm, for the commutative operations (integer
+/// multiplication, floating-point addition and multiplication with a constant
+/// rounding mode) the pairs are matched on the sorted operand values. Besides
+/// the lemma for the same operand order
 ///   (a.op0 == b.op0 && a.op1 == b.op1 [&& a.rm == b.rm]) => a.res == b.res
 /// this adds, when the model has the operand values swapped, the crosswise
 /// lemma
@@ -659,9 +658,10 @@ bool bv_refinementt::add_congruence_lemmas()
       continue;
 
     const bool commutative =
-      (id == ID_mult && a.no_operands == 2) ||
-      ((id == ID_floatbv_plus || id == ID_floatbv_mult) && is_float_op &&
-       bv_utilst::is_constant(a.rm_bv));
+      config_.refine_congruence_comm &&
+      ((id == ID_mult && a.no_operands == 2) ||
+       ((id == ID_floatbv_plus || id == ID_floatbv_mult) && is_float_op &&
+        bv_utilst::is_constant(a.rm_bv)));
 
     const bool swap = commutative && a.op1_value < a.op0_value;
     value_keyt key{

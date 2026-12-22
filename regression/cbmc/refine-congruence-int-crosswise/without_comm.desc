@@ -1,0 +1,11 @@
+CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
+without_comm.c
+--refine-arithmetic --refine-congruence --no-standard-checks --verbosity 8
+^EXIT=0$
+^SIGNAL=0$
+^VERIFICATION SUCCESSFUL$
+^Congruence: sharing hits [0-9]+, lazy lemmas [0-9]+, crosswise commutative lemmas 0$
+--
+^warning: ignoring
+--
+Without --refine-congruence-comm, crosswise commutative lemmas are disabled.

@@ -42,9 +42,12 @@ private:
     /// Enforce functional consistency between the approximations of the same
     /// operator: approximations with identical operand literals share one
     /// result, and approximations whose operands have equal values in a model
-    /// get equal results (lemmas are added lazily). Commutative operations
-    /// are also matched with swapped operands.
+    /// get equal results (lemmas are added lazily).
     bool refine_congruence = false;
+    /// With refine_congruence, also match commutative operations (integer *,
+    /// float + and * with a constant valid rounding mode) on swapped operand
+    /// values and emit crosswise congruence lemmas.
+    bool refine_congruence_comm = false;
     /// For integer multiplication, division and remainder, add point lemmas
     /// (like for floating-point operations, up to max_node_refinement of
     /// them) before the exact circuit
@@ -283,8 +286,7 @@ private:
   /// and, if the rounding mode is not a constant, the rounding mode of the
   /// model (the lemma's premise fixes it, so each rounding mode needs its
   /// own lemma); -1 otherwise.
-  using congruence_pair_keyt =
-    std::tuple<std::size_t, std::size_t, mp_integer>;
+  using congruence_pair_keyt = std::tuple<std::size_t, std::size_t, mp_integer>;
   static congruence_pair_keyt
   congruence_pair_key(const approximationt &a, const approximationt &b);
   /// Pairs of approximations that already have a congruence lemma for the

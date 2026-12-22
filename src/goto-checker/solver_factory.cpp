@@ -437,6 +437,8 @@ std::unique_ptr<solver_factoryt::solvert> solver_factoryt::get_bv_refinement()
   info.refine_arrays = options.get_bool_option("refine-arrays");
   info.refine_arithmetic = options.get_bool_option("refine-arithmetic");
   info.refine_congruence = options.get_bool_option("refine-congruence");
+  info.refine_congruence_comm =
+    options.get_bool_option("refine-congruence-comm");
   info.refine_int_point = options.get_bool_option("refine-int-point");
   info.refine_trivial_bypass = options.get_bool_option("refine-trivial-bypass");
   info.refine_topo_taint = options.get_bool_option("refine-topo-taint");
@@ -868,6 +870,9 @@ void parse_solver_options(const cmdlinet &cmdline, optionst &options)
 
   if(cmdline.isset("refine-congruence"))
     options.set_option("refine-congruence", true);
+
+  if(cmdline.isset("refine-congruence-comm"))
+    options.set_option("refine-congruence-comm", true);
 
   if(cmdline.isset("refine-int-point"))
     options.set_option("refine-int-point", true);

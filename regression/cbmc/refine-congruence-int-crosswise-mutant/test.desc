@@ -1,6 +1,6 @@
 CORE broken-z3-smt-backend broken-cprover-smt-backend no-new-smt
 main.c
---refine-arithmetic --refine-congruence --refine-int-point --no-standard-checks
+--refine-arithmetic --refine-congruence --refine-congruence-comm --refine-int-point --no-standard-checks
 ^EXIT=10$
 ^SIGNAL=0$
 ^VERIFICATION FAILED$
