@@ -2404,11 +2404,13 @@ bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
 
     // The exact circuits of floating-point operations are not functions of
     // their operands if the rounding mode is not one of the five valid
-    // constants (they return a fresh bit), so such operations do not share
-    // a result.
+    // constants (they return a fresh bit), and the exact integer divider
+    // leaves quotient and remainder unconstrained when the divisor is zero.
+    // Such operations do not share a result (as in shares_result()).
     const bool share_result =
       config_.dyadic_congruence &&
-      (rm_bv.empty() || is_valid_constant_rounding_mode(rm_bv));
+      (rm_bv.empty() || is_valid_constant_rounding_mode(rm_bv)) &&
+      ((expr.id() != ID_div && expr.id() != ID_mod) || shares_result(expr));
 
     approx_cache_keyt cache_key;
     if(share_result)

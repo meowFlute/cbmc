@@ -1,0 +1,11 @@
+CORE
+int_div_zero_shared.c
+--refine-dyadic --no-standard-checks
+^EXIT=10$
+^SIGNAL=0$
+^VERIFICATION FAILED$
+--
+^warning: ignoring
+--
+--refine-dyadic must not share the result of two integer divisions with the
+same operand literals unless the divisor is provably nonzero.
