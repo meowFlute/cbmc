@@ -2450,8 +2450,10 @@ bv_refinementt::new_approximation(const exprt &expr, bvt &bv)
         cache_key.op_tag == ID_mult || cache_key.op_tag == ID_floatbv_plus ||
         cache_key.op_tag == ID_floatbv_mult ||
         cache_key.op_tag == ID_floatbv_fma ||
-        cache_key.op_tag == "__CPROVER_dyadic_math_hypot" ||
-        cache_key.op_tag == "__CPROVER_dyadic_math_hypotf";
+        // only a correctly rounded hypot is known to be symmetric
+        (config_.dyadic_libm_ulp == 0 &&
+         (cache_key.op_tag == "__CPROVER_dyadic_math_hypot" ||
+          cache_key.op_tag == "__CPROVER_dyadic_math_hypotf"));
       if(
         is_commutative && cache_key.op_lits.size() >= 2 &&
         cache_key.op_lits[1] < cache_key.op_lits[0])

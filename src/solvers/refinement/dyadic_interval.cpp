@@ -1044,15 +1044,21 @@ long double pad_ld_outward(long double y, bool up, const ieee_float_spect &spec)
   return y;
 }
 
+/// Largest value of \p spec that is not above \p y. A finite \p y beyond the
+/// largest finite value rounds down to that value, never to infinity: a libm
+/// with an error of a few ULPs may return it.
 ieee_float_valuet floor_to_spec(const ieee_float_spect &spec, long double y)
 {
   if(std::isnan(y))
     return ieee_float_valuet::NaN(spec);
+  if(std::isinf(y))
+  {
+    return y > 0 ? ieee_float_valuet::plus_infinity(spec)
+                 : ieee_float_valuet::minus_infinity(spec);
+  }
 
   if(spec == ieee_float_spect::single_precision())
   {
-    if(y > 3.4028236e38L)
-      return ieee_float_valuet::plus_infinity(spec);
     if(y > static_cast<long double>(std::numeric_limits<float>::max()))
       return ieee_float_valuet::fltmax(spec);
     if(y < -static_cast<long double>(std::numeric_limits<float>::max()))
@@ -1066,8 +1072,6 @@ ieee_float_valuet floor_to_spec(const ieee_float_spect &spec, long double y)
   }
 
   PRECONDITION(spec == ieee_float_spect::double_precision());
-  if(y > 1.7976931348623160e+308L)
-    return ieee_float_valuet::plus_infinity(spec);
   if(y > static_cast<long double>(std::numeric_limits<double>::max()))
     return ieee_float_valuet::fltmax(spec);
   if(y < -static_cast<long double>(std::numeric_limits<double>::max()))
@@ -1080,15 +1084,19 @@ ieee_float_valuet floor_to_spec(const ieee_float_spect &spec, long double y)
   return out;
 }
 
+/// Smallest value of \p spec that is not below \p y (see floor_to_spec).
 ieee_float_valuet ceil_to_spec(const ieee_float_spect &spec, long double y)
 {
   if(std::isnan(y))
     return ieee_float_valuet::NaN(spec);
+  if(std::isinf(y))
+  {
+    return y > 0 ? ieee_float_valuet::plus_infinity(spec)
+                 : ieee_float_valuet::minus_infinity(spec);
+  }
 
   if(spec == ieee_float_spect::single_precision())
   {
-    if(y < -3.4028236e38L)
-      return ieee_float_valuet::minus_infinity(spec);
     if(y < -static_cast<long double>(std::numeric_limits<float>::max()))
     {
       ieee_float_valuet nmax = ieee_float_valuet::fltmax(spec);
@@ -1106,8 +1114,6 @@ ieee_float_valuet ceil_to_spec(const ieee_float_spect &spec, long double y)
   }
 
   PRECONDITION(spec == ieee_float_spect::double_precision());
-  if(y < -1.7976931348623160e+308L)
-    return ieee_float_valuet::minus_infinity(spec);
   if(y < -static_cast<long double>(std::numeric_limits<double>::max()))
   {
     ieee_float_valuet nmax = ieee_float_valuet::fltmax(spec);

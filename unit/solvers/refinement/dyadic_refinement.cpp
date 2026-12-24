@@ -1820,3 +1820,40 @@ TEST_CASE(
     }
   }
 }
+
+TEST_CASE(
+  "Math enclosures just above the largest finite value include it",
+  "[core][solvers][refinement][dyadic]")
+{
+  // hypot(max, y) with y = sqrt(1.5 * ulp(max) * max) is max + 0.75 ulp: above
+  // the round-to-nearest overflow threshold, but a libm with an error of 1 or 2
+  // ULPs may still return max.
+  const ieee_float_spect f32 = ieee_float_spect::single_precision();
+  const ieee_float_spect f64 = ieee_float_spect::double_precision();
+
+  ieee_float_valuet y32(f32), y64(f64);
+  y32.from_float(std::ldexp(std::sqrt(1.5f), 116));
+  y64.from_double(std::ldexp(std::sqrt(3.0), 997));
+
+  for(const ieee_float_valuet &y : {y32, y64})
+  {
+    const ieee_float_spect spec = y.spec;
+    const ieee_float_valuet max = ieee_float_valuet::fltmax(spec);
+    const auto point = [&](const ieee_float_valuet &v)
+    { return make_float_dyadic_cell(spec, v.pack(), spec.f); };
+    INFO("f=" << spec.f);
+
+    const float_boundt b = compute_binary_math_bounds(
+      dyadic_binary_math_opt::HYPOT, point(max), point(y), 2);
+    REQUIRE(!b.excludes_witness(max));
+    REQUIRE(!b.excludes_witness(ieee_float_valuet::plus_infinity(spec)));
+
+    // infinite operands still give exactly +infinity
+    const float_boundt b_inf = compute_binary_math_bounds(
+      dyadic_binary_math_opt::HYPOT,
+      point(ieee_float_valuet::plus_infinity(spec)),
+      point(y),
+      2);
+    REQUIRE(b_inf.excludes_witness(max));
+  }
+}
